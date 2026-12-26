@@ -20,13 +20,34 @@ This is a blank native Android app (Kotlin). No Ink API, no Rust yet.
    `externalNativeBuild` until Milestone 1 is merged and verified on a physical
    device.
 
-## Scope of this PR (Step 0)
+## Scope of this PR (Milestone 1)
 
-Blank app that builds in CI and installs on a phone:
-- `applicationId`/`namespace`: `dev.paperlab.noatnative`
-- App name: `noat native`
-- `minSdk 24`, `compileSdk 36`, `abiFilters arm64-v8a` only
-- `MainActivity` shows an empty off-white screen; manifest uses
-  `android.intent.category.LAUNCHER`
-- CI builds debug on every push/PR, builds release only when signing secrets
-  exist (signing is optional), and uploads the APK artifact
+Noat-native page view: a fill-the-screen drawing surface with deliberate
+window-inset handling (targetSdk 36 edge-to-edge), live + finished ink, an
+on-screen measurement overlay, and a Clear button. Rust is not allowed in
+this PR.
+
+- `applicationId`/`namespace`: `dev.paperlab.noatnative` (unchanged)
+- App name: `noat native` (unchanged)
+- `minSdk 24`, `compileSdk 36`, `targetSdk 36`, `abiFilters arm64-v8a` only
+- Edge-to-edge activity: the page view fills the screen; window insets
+  (status bar, navigation bar, IME) are handled deliberately via
+  `WindowInsetsCompat`, and the page's own drawing area is the inset-free
+  content rect.
+- Drawing coordinates are the page view's local coordinates (`event.x` /
+  `event.y`), never `rawX`/`rawY`. One pure function converts view
+  coordinates to page coordinates; unit tests cover a non-zero top inset.
+- Live strokes use `androidx.ink.InProgressStrokesView`; finished strokes
+  are kept as geometry (paths) via the Ink rendering module — no bitmap
+  baking.
+- Drawing is behind a small `StrokeRenderer` interface with one
+  implementation (the Ink one), so a Rust-backed implementation can be
+  added and compared in Milestone 2. No other abstraction.
+- Measurement overlay: p50 / p90 / p99 and worst frame time from
+  `Window.OnFrameMetricsAvailableListener`, plus a rough input-to-render
+  delay (`SystemClock.uptimeMillis()` minus `MotionEvent.eventTime` where
+  the stroke is committed). A "Copy results" button puts the numbers on the
+  clipboard as JSON, available at any time.
+- A Clear button removes all strokes. No saving, paper, zoom, or Rust.
+- Version bump + `CHANGELOG.md` entry for the new version (rule 5).
+- Every source file stays under 400 lines of code (rule 3).

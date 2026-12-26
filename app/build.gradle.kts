@@ -14,7 +14,7 @@ android {
 
         val buildNumber = (project.findProperty("buildNumber") as? String)?.toInt() ?: 1
         versionCode = buildNumber
-        versionName = "1.0.0"
+        versionName = "1.1.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
