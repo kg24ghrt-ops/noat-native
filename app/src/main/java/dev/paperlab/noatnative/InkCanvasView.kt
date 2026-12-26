@@ -84,7 +84,9 @@ class InkCanvasView @JvmOverloads constructor(
                 true
             }
             MotionEvent.ACTION_CANCEL -> {
-                r.commitStroke(event.eventTime)
+                // A cancelled touch (e.g. system gesture took over) is not a
+                // finished stroke: discard the live path without saving it.
+                r.cancelStroke()
                 onLivePathChanged()
                 invalidate() // finished stroke + live-stroke clear in one frame
                 true

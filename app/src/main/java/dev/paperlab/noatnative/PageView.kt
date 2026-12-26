@@ -46,6 +46,7 @@ class PageView @JvmOverloads constructor(
     private val tracker = FrameStatsTracker()
     private val contentRect = Rect()
     private var lastMetricsUiMs = 0L
+    private var frameMetricsStarted = false
 
     private val liveView = InProgressStrokesView(context)
 
@@ -79,7 +80,10 @@ class PageView @JvmOverloads constructor(
                 (width - bars.right).coerceAtLeast(bars.left),
                 (height - bars.bottom).coerceAtLeast(bars.top)
             )
-            startFrameMetrics()
+            if (!frameMetricsStarted) {
+                frameMetricsStarted = true
+                startFrameMetrics()
+            }
             insets
         }
     }

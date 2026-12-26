@@ -31,6 +31,7 @@ interface StrokeRenderer {
     fun addPoint(point: PointF)
     fun commitStroke(eventTime: Long)
     fun clear()
+    fun cancelStroke()
     val finishedStrokes: List<FinishedStrokeGeometry>
     /** Live stroke path, appended to incrementally during touch (no list copies). */
     val inProgressPath: Path

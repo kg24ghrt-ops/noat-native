@@ -53,6 +53,12 @@ class InkStrokeRenderer : StrokeRenderer {
         inputDelayMs = 0L
     }
 
+    override fun cancelStroke() {
+        // Discard the in-progress stroke without committing it as finished;
+        // a cancelled touch is not a completed stroke.
+        livePath.reset()
+    }
+
     override val finishedStrokes: List<FinishedStrokeGeometry>
         get() = ink.all
 
