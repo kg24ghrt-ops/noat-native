@@ -12,7 +12,8 @@ android {
         minSdk = 24
         targetSdk = 36
 
-        versionCode = 1
+        val buildNumber = (project.findProperty("buildNumber") as? String)?.toInt() ?: 1
+        versionCode = buildNumber
         versionName = "1.0.0"
 
         ndk {
@@ -21,34 +22,26 @@ android {
     }
 
     signingConfigs {
-        create("development") {
-            val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+        val keystorePath = System.getenv("RELEASE_KEYSTORE_PATH")
 
-            if (keystorePath != null) {
+        if (keystorePath != null && file(keystorePath).exists()) {
+            create("release") {
                 storeFile = file(keystorePath)
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                storePassword = System.getenv("RELEASE_STORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
             }
         }
     }
 
-    // Only apply the development signing config when a keystore is provided
-    // via environment variables. Without secrets, debug uses the default
-    // debug keystore and release builds unsigned — the build never fails
-    // just because signing secrets are absent.
     buildTypes {
-        configureEach {
-            if (System.getenv("ANDROID_KEYSTORE_PATH") != null) {
-                signingConfig = signingConfigs.getByName("development")
-            }
-        }
-
         debug {
+            signingConfig = signingConfigs.findByName("debug")
         }
 
         release {
-            isMinifyEnabled = true
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.findByName("debug")
+            isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }

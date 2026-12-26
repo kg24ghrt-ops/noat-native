@@ -1,5 +1,9 @@
 name: Android Build
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches:
@@ -12,12 +16,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     name: Build Debug and Release
     runs-on: ubuntu-latest
+    env:
+      HAS_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
 
     steps:
       - name: Checkout
@@ -37,12 +43,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Restore signing keystore
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: env.HAS_KEYSTORE == 'true'
         env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ide-dev.jks"
-          chmod 600 "$RUNNER_TEMP/ide-dev.jks"
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          chmod 600 "$RUNNER_TEMP/release.keystore"
+          echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> $GITHUB_ENV
 
       - name: Verify Android environment
         run: |
@@ -50,19 +57,21 @@ jobs:
           ./gradlew --version
           sdkmanager --list_installed | grep -E 'platforms;android-36|build-tools;36' || true
 
-      - name: Build Debug APK
+      - name: Build Debug and Release
+        env:
+          RELEASE_KEYSTORE_PATH: ${{ env.RELEASE_KEYSTORE_PATH }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug assembleRelease -PbuildNumber=${{ github.run_number }}
 
-      - name: Build Release APK
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-        env:
-          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/ide-dev.jks
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew assembleRelease
+      - name: Print release certificate
+        if: env.HAS_KEYSTORE == 'true'
+        continue-on-error: true
+        run: |
+          apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk || true
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
@@ -72,14 +81,13 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Release APK
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: noat-native-release
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
-      - name: Clean up signing key
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      - name: Remove signing keystore
+        if: always()
         run: |
-          rm -f "$RUNNER_TEMP/ide-dev.jks"
+          rm -f "$RUNNER_TEMP/release.keystore"
