@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.NoatNative" parent="Theme.AppCompat.Light.NoActionBar">
+    <style name="Theme.NoatNative" parent="Theme.MaterialComponents.Light.NoActionBar">
         <item name="android:windowBackground">@color/off_white</item>
     </style>
 </resources>

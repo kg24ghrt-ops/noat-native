@@ -9,9 +9,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val screen = android.view.View(this).apply {
-            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.off_white))
+        val page = PageView(this).apply {
+            layoutParams = android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            )
         }
-        setContentView(screen)
+        setContentView(page)
     }
 }

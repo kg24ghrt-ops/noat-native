@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.1.1 (2026-12-26) — Frame metrics measure real frame duration
+
+### Changed
+- `FrameStatsTracker` (renamed from `FrameMetricsTracker`) now reads
+  `android.view.FrameMetrics.TOTAL_DURATION` from the
+  `Window.OnFrameMetricsAvailableListener` callback instead of measuring
+  callback intervals, so pauses in drawing no longer inflate worst frame time
+- First-draw frame tracked separately and excluded from p50/p90/p99, worst and
+  jank; reported as `firstDrawFrameMs`
+- Added `jankFrames` (>16.7 ms), `jankPercent` and `totalFrames` to the Copy
+  results JSON; `frameCount` is now the ring-buffer size (last 2000 frames)
+- Sorted copy only on snapshot; ring buffer avoids per-callback allocation
+- Renamed `FrameMetrics` data class to `FrameStats` to avoid clashing with
+  `android.view.FrameMetrics`
+
+## 1.1.0 (2026-12-26) — Milestone 1: page view with ink and measurement
+
+### Added
+- `PageView` fills the screen in edge-to-edge mode (`targetSdk 36`); window
+  insets handled deliberately via `WindowInsetsCompat`, content rect is the
+  inset-free area
+- Drawing uses the page view's local coordinates (`event.x`/`event.y`),
+  never `rawX`/`rawY`; one pure `viewToPage` function converts view
+  coordinates to page coordinates
+- Live strokes via a stand-in `InProgressStrokesView`; finished strokes kept as
+  retained geometry (paths) drawn with plain Android Canvas — no bitmap baking,
+  no androidx.ink dependency
+- `StrokeRenderer` interface with one Ink implementation, ready for a
+  Rust-backed implementation to be compared in Milestone 2
+- On-screen measurement overlay: p50/p90/p99 and worst frame time from
+  `Window.OnFrameMetricsAvailableListener`, plus rough input-to-render delay
+- "Copy results" button puts the numbers on the clipboard as JSON
+- "Clear" button removes all strokes
+
+### No
+- No saving, paper, zoom, or Rust (Rust is deferred to Milestone 2)
+
 ## 1.0.0 (2026-12-26)
 
 ### Step 0 — blank app that builds in CI
