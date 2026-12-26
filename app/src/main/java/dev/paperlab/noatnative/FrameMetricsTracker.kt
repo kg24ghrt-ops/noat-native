@@ -11,16 +11,22 @@ import android.os.SystemClock
  */
 class FrameMetricsTracker {
 
-    private val intervals = mutableListOf<Long>() // frame intervals, ms
+    private val intervals = mutableListOf<Long>() // frame intervals, ms (excludes first draw)
     private var lastTickMs: Long = -1
+    private var firstDrawFrameMs: Long = FrameMetrics.FIRST_DRAW_FRAME
 
     fun onFrameTick() {
         val now = SystemClock.uptimeMillis()
         if (lastTickMs >= 0) {
             val interval = now - lastTickMs
             if (interval > 0) {
-                intervals.add(interval)
-                if (intervals.size > 2000) intervals.removeAt(0)
+                if (firstDrawFrameMs == FrameMetrics.FIRST_DRAW_FRAME) {
+                    // First measured frame is the first-draw frame; exclude it from percentiles/worst/jank.
+                    firstDrawFrameMs = interval
+                } else {
+                    intervals.add(interval)
+                    if (intervals.size > 2000) intervals.removeAt(0)
+                }
             }
         }
         lastTickMs = now
@@ -33,13 +39,16 @@ class FrameMetricsTracker {
             p90Ms = percentile(sorted, 0.90),
             p99Ms = percentile(sorted, 0.99),
             worstMs = sorted.lastOrNull() ?: 0L,
-            frameCount = sorted.size
+            frameCount = sorted.size,
+            jankFrames = intervals.count { it > 16 }.toLong(),
+            firstDrawFrameMs = firstDrawFrameMs
         )
     }
 
     fun reset() {
         intervals.clear()
         lastTickMs = -1
+        firstDrawFrameMs = FrameMetrics.FIRST_DRAW_FRAME
     }
 
     private fun percentile(sorted: List<Long>, p: Double): Long {
@@ -55,8 +64,15 @@ data class FrameMetrics(
     val p90Ms: Long,
     val p99Ms: Long,
     val worstMs: Long,
-    val frameCount: Int
+    val frameCount: Int,
+    val jankFrames: Long,
+    val firstDrawFrameMs: Long
 ) {
+    companion object {
+        /** Sentinel used when no first-draw frame has been measured yet. */
+        const val FIRST_DRAW_FRAME = -1L
+    }
+
     fun toJson(): String =
-        """{"p50Ms":$p50Ms,"p90Ms":$p90Ms,"p99Ms":$p99Ms,"worstMs":$worstMs,"frameCount":$frameCount}"""
+        """{"p50Ms":$p50Ms,"p90Ms":$p90Ms,"p99Ms":$p99Ms,"worstMs":$worstMs,"frameCount":$frameCount,"jankFrames":$jankFrames,"firstDrawFrameMs":$firstDrawFrameMs}"""
 }

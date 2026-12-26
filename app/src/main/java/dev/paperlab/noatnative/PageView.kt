@@ -6,11 +6,11 @@ import android.content.ClipData
 import android.content.Context
 import android.graphics.PointF
 import android.graphics.Rect
+import android.os.Debug
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.AttributeSet
-import android.view.FrameMetrics
 import android.view.Gravity
 import android.view.Window
 import android.view.Window.OnFrameMetricsAvailableListener
@@ -101,7 +101,7 @@ class PageView @JvmOverloads constructor(
                 renderer.clear()
                 liveView.clearLiveStroke()
                 tracker.reset()
-                canvas.updateMetrics(FrameMetrics(0, 0, 0, 0, 0), 0)
+                canvas.updateMetrics(FrameMetrics(0, 0, 0, 0, 0, 0, FrameMetrics.FIRST_DRAW_FRAME), 0)
             }
         }
         val copy = MaterialButton(context).apply {
@@ -119,7 +119,7 @@ class PageView @JvmOverloads constructor(
         val listener = object : OnFrameMetricsAvailableListener {
             override fun onFrameMetricsAvailable(
                 window: Window,
-                frameMetrics: FrameMetrics,
+                frameMetrics: android.view.FrameMetrics,
                 dropCount: Int
             ) {
                 tracker.onFrameTick()
@@ -136,6 +136,9 @@ class PageView @JvmOverloads constructor(
 
     private fun copyResults() {
         val m = tracker.snapshot()
+        val memoryInfo = Debug.MemoryInfo()
+        Debug.getMemoryInfo(memoryInfo)
+        val pssKb = memoryInfo.totalPss
         val json = buildString {
             append("{")
             append("\"p50Ms\":").append(m.p50Ms).append(',')
@@ -143,7 +146,11 @@ class PageView @JvmOverloads constructor(
             append("\"p99Ms\":").append(m.p99Ms).append(',')
             append("\"worstMs\":").append(m.worstMs).append(',')
             append("\"frameCount\":").append(m.frameCount).append(',')
-            append("\"inputDelayMs\":").append(renderer.lastInputDelayMs)
+            append("\"jankFrames\":").append(m.jankFrames).append(',')
+            append("\"firstDrawFrameMs\":").append(m.firstDrawFrameMs).append(',')
+            append("\"inputDelayMs\":").append(renderer.lastInputDelayMs).append(',')
+            append("\"strokeCount\":").append(renderer.finishedStrokes.size).append(',')
+            append("\"pssKb\":").append(pssKb)
             append("}")
         }
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
