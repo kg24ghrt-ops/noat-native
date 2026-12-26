@@ -9,9 +9,9 @@
 - Drawing uses the page view's local coordinates (`event.x`/`event.y`),
   never `rawX`/`rawY`; one pure `viewToPage` function converts view
   coordinates to page coordinates
-- Live strokes via `InProgressStrokesView`; finished strokes kept as
-  retained geometry (paths) through the Ink rendering module — no bitmap
-  baking
+- Live strokes via a stand-in `InProgressStrokesView`; finished strokes kept as
+  retained geometry (paths) drawn with plain Android Canvas — no bitmap baking,
+  no androidx.ink dependency
 - `StrokeRenderer` interface with one Ink implementation, ready for a
   Rust-backed implementation to be compared in Milestone 2
 - On-screen measurement overlay: p50/p90/p99 and worst frame time from

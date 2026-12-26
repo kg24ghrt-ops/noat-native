@@ -5,22 +5,20 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.os.SystemClock
-import dev.paperlab.noatnative.ink.FinishedStroke
-import dev.paperlab.noatnative.ink.Ink
-import dev.paperlab.noatnative.ink.StrokePoint
-import dev.paperlab.noatnative.ink.StrokeStyle
 
 /**
- * Ink-backed [StrokeRenderer].
+ * Ink-backed [StrokeRenderer] over plain Android Canvas.
  *
- * Finished strokes live in [Ink] as retained geometry. The live stroke is
- * exposed through [inProgress] so the page view can hand it to
- * [dev.paperlab.noatnative.ink.InProgressStrokesView].
+ * Finished strokes live in [Ink] as retained [Path]s, each built once at
+ * commit time. [drawFinished] draws the stored paths with no rebuilding and
+ * no list copies per frame. The live stroke is built incrementally in
+ * [livePath] with no per-event list copies.
  */
 class InkStrokeRenderer : StrokeRenderer {
     private val ink = Ink()
-    private val livePoints = mutableListOf<PointF>()
-    private val style = StrokeStyle()
+    private val livePath = Path()
+    private val color = 0xFF000000.toInt()
+    private val width = 2.0f
 
     private val finishedPaint = Paint().apply {
         isAntiAlias = true
@@ -32,49 +30,43 @@ class InkStrokeRenderer : StrokeRenderer {
     private var inputDelayMs = 0L
 
     override fun beginStroke(point: PointF, eventTime: Long) {
-        livePoints.clear()
-        livePoints.add(PointF(point.x, point.y))
+        livePath.reset()
+        livePath.moveTo(point.x, point.y)
     }
 
     override fun addPoint(point: PointF) {
-        livePoints.add(PointF(point.x, point.y))
+        livePath.lineTo(point.x, point.y)
     }
 
     override fun commitStroke(eventTime: Long) {
         inputDelayMs = SystemClock.uptimeMillis() - eventTime
-        if (livePoints.isNotEmpty()) {
-            ink.add(
-                FinishedStroke(
-                    livePoints.map { StrokePoint(it.x, it.y, eventTime) },
-                    style
-                )
-            )
+        if (!livePath.isEmpty) {
+            // Snapshot the live path once; it is retained and never rebuilt.
+            ink.add(FinishedStrokeGeometry(Path(livePath), color, width))
         }
-        livePoints.clear()
+        livePath.reset()
     }
 
     override fun clear() {
         ink.clear()
-        livePoints.clear()
+        livePath.reset()
         inputDelayMs = 0L
     }
 
     override val finishedStrokes: List<FinishedStrokeGeometry>
-        get() = ink.all.map { s ->
-            FinishedStrokeGeometry(s.toPath(), s.style.color, s.style.width)
-        }
+        get() = ink.all
 
-    override val inProgress: List<PointF>
-        get() = livePoints.toList()
+    override val inProgressPath: Path
+        get() = livePath
 
     override val lastInputDelayMs: Long
         get() = inputDelayMs
 
     override fun drawFinished(canvas: Canvas) {
         for (s in ink.all) {
-            finishedPaint.color = s.style.color
-            finishedPaint.strokeWidth = s.style.width
-            canvas.drawPath(s.toPath(), finishedPaint)
+            finishedPaint.color = s.color
+            finishedPaint.strokeWidth = s.width
+            canvas.drawPath(s.path, finishedPaint)
         }
     }
 }

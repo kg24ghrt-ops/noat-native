@@ -1,4 +1,4 @@
-package dev.paperlab.noatnative.ink
+package dev.paperlab.noatnative
 
 import android.content.Context
 import android.graphics.Canvas
@@ -8,12 +8,11 @@ import android.util.AttributeSet
 import android.view.View
 
 /**
- * Renders live (in-progress) strokes.
+ * Renders the live (in-progress) stroke.
  *
- * This is a minimal stand-in for androidx.ink.InProgressStrokesView. The rest of
- * the app depends on [StrokeRenderer] rather than this class directly, so
- * Milestone 2 can swap in the real androidx.ink artifact without changing the
- * drawing abstraction.
+ * This is a stand-in for androidx.ink.InProgressStrokesView built on plain
+ * Android Canvas. It draws the renderer's [InkStrokeRenderer.inProgressPath]
+ * by reference, so the touch path appends incrementally with no list copies.
  */
 class InProgressStrokesView @JvmOverloads constructor(
     context: Context,
@@ -26,36 +25,25 @@ class InProgressStrokesView @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
+        color = 0xFF000000.toInt()
+        strokeWidth = 2.0f
     }
 
-    // Single-finger drawing: one live stroke at a time.
-    private var points: List<StrokePoint> = emptyList()
-    private var style = StrokeStyle()
+    private var livePath: Path = Path()
 
-    fun setLiveStroke(points: List<StrokePoint>, style: StrokeStyle) {
-        this.points = points.toList()
-        this.style = style
-        paint.color = style.color
-        paint.strokeWidth = style.width
+    fun setLivePath(path: Path) {
+        livePath = path
         invalidate()
     }
 
     fun clearLiveStroke() {
-        if (points.isNotEmpty()) {
-            points = emptyList()
-            invalidate()
-        }
+        livePath = Path()
+        invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (points.size < 2) return
-        val path = Path().apply {
-            moveTo(points.first().x, points.first().y)
-            for (p in points.drop(1)) {
-                lineTo(p.x, p.y)
-            }
-        }
-        canvas.drawPath(path, paint)
+        if (livePath.isEmpty) return
+        canvas.drawPath(livePath, paint)
     }
 }

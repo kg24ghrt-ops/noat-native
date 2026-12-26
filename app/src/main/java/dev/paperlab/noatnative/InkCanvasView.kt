@@ -14,16 +14,21 @@ import android.view.View
  * - Fills the page content rect (the inset-free area).
  * - Touch uses [MotionEvent.getX]/[MotionEvent.getY] — the view's own local
  *   coordinates — never rawX/rawY.
- * - Finished strokes are drawn by the [StrokeRenderer]; the live stroke is
- *   drawn by a sibling [dev.paperlab.noatnative.ink.InProgressStrokesView]
- *   updated through [onLivePointsChanged].
- * - A small measurement overlay (frame times + input-to-render delay) is
- *   drawn on top of the ink.
+ * - Finished strokes are drawn by the [StrokeRenderer] as retained paths.
+ * - The live stroke is drawn by a sibling [InProgressStrokesView], driven by
+ *   [onLivePathChanged] which runs in the same UI pass as each touch event.
+ * - On ACTION_UP/CANCEL the canvas is invalidated in the same pass that
+ *   clears the live stroke, so the finished-stroke handoff is a single frame
+ *   (no stroke-end flicker).
+ * - Measurement text is drawn here only when new frame data is available
+ *   (at most once per second from [PageView.startFrameMetrics]); the frame
+ *   listener never drives per-frame invalidation of this canvas.
  */
 class InkCanvasView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
+    defStyleAttr: Int = 0,
+    private val onLivePathChanged: () -> Unit = {}
 ) : View(context, attrs, defStyleAttr) {
 
     private val bgPaint = Paint().apply { color = 0xFFF5F5F0.toInt() }
@@ -34,21 +39,22 @@ class InkCanvasView @JvmOverloads constructor(
     }
 
     private var renderer: StrokeRenderer? = null
-    private var onLivePointsChanged: ((List<PointF>) -> Unit)? = null
 
-    var frameMetrics: FrameMetrics? = null
+    var metrics: FrameMetrics? = null
         private set
     var inputDelayMs: Long = 0L
         private set
+    var strokeCount: Int = 0
+        private set
 
-    fun bind(renderer: StrokeRenderer, onLivePointsChanged: (List<PointF>) -> Unit) {
+    fun bind(renderer: StrokeRenderer) {
         this.renderer = renderer
-        this.onLivePointsChanged = onLivePointsChanged
     }
 
-    fun updateMetrics(metrics: FrameMetrics, inputDelayMs: Long) {
-        this.frameMetrics = metrics
+    fun setMetrics(metrics: FrameMetrics, inputDelayMs: Long, strokeCount: Int) {
+        this.metrics = metrics
         this.inputDelayMs = inputDelayMs
+        this.strokeCount = strokeCount
         invalidate()
     }
 
@@ -57,27 +63,30 @@ class InkCanvasView @JvmOverloads constructor(
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 r.beginStroke(PointF(event.x, event.y), event.eventTime)
+                onLivePathChanged()
                 true
             }
             MotionEvent.ACTION_MOVE -> {
-                // Coalesce: sample the historical points too for smoother ink.
+                // Coalesce historical points; no list copies in the touch path.
                 val historySize = event.historySize
                 for (i in 0 until historySize) {
                     r.addPoint(PointF(event.getHistoricalX(i), event.getHistoricalY(i)))
                 }
                 r.addPoint(PointF(event.x, event.y))
-                onLivePointsChanged?.invoke(r.inProgress)
+                onLivePathChanged()
                 true
             }
             MotionEvent.ACTION_UP -> {
                 r.addPoint(PointF(event.x, event.y))
                 r.commitStroke(event.eventTime)
-                onLivePointsChanged?.invoke(r.inProgress)
+                onLivePathChanged()
+                invalidate() // finished stroke + live-stroke clear in one frame
                 true
             }
             MotionEvent.ACTION_CANCEL -> {
                 r.commitStroke(event.eventTime)
-                onLivePointsChanged?.invoke(r.inProgress)
+                onLivePathChanged()
+                invalidate() // finished stroke + live-stroke clear in one frame
                 true
             }
             else -> false
@@ -87,20 +96,18 @@ class InkCanvasView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawPaint(bgPaint)
-        val r = renderer ?: return
-        r.drawFinished(canvas)
-        // Live stroke is drawn by the sibling InProgressStrokesView.
-
-        val m = frameMetrics
-        if (m != null) {
-            val text = buildString {
-                append("frames p50/p90/p99/worst (ms): ")
-                append(m.p50Ms).append('/').append(m.p90Ms).append('/').append(m.p99Ms)
-                append('/').append(m.worstMs)
-                append("  input->render: ").append(inputDelayMs).append(" ms")
-                append("  frames: ").append(m.frameCount)
-            }
-            canvas.drawText(text, 8f, 24f, metricsPaint)
+        renderer?.drawFinished(canvas)
+        val m = metrics ?: return
+        val text = buildString {
+            append("frames p50/p90/p99/worst (ms): ")
+            append(m.p50Ms).append('/').append(m.p90Ms).append('/').append(m.p99Ms)
+            append('/').append(m.worstMs)
+            append("  input->render: ").append(inputDelayMs).append(" ms")
+            append("  frames: ").append(m.frameCount)
+            append("  jank: ").append(m.jankFrames)
+            append("  firstDraw: ").append(m.firstDrawFrameMs)
+            append("  strokes: ").append(strokeCount)
         }
+        canvas.drawText(text, 8f, 24f, metricsPaint)
     }
 }

@@ -4,14 +4,14 @@ import android.app.Activity
 import android.content.ClipboardManager
 import android.content.ClipData
 import android.content.Context
-import android.graphics.PointF
 import android.graphics.Rect
-import android.os.Debug
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.view.Window
 import android.view.Window.OnFrameMetricsAvailableListener
 import android.widget.FrameLayout
@@ -21,9 +21,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
 import com.google.android.material.button.MaterialButton
-import dev.paperlab.noatnative.ink.InProgressStrokesView
-import dev.paperlab.noatnative.ink.StrokePoint
-import dev.paperlab.noatnative.ink.StrokeStyle
 
 /**
  * The page view: fills the screen in edge-to-edge mode.
@@ -34,7 +31,10 @@ import dev.paperlab.noatnative.ink.StrokeStyle
  *   ([MotionEvent.getX]/[getY]), never rawX/rawY.
  * - [InProgressStrokesView] renders the live stroke; finished strokes are
  *   drawn by the [StrokeRenderer].
- * - A measurement overlay and Clear / Copy-results buttons live here.
+ * - Frame metrics are drawn by [InkCanvasView] at most once per second from
+ *   [PageView.startFrameMetrics]; the frame listener never drives per-frame
+ *   invalidation of the ink canvas.
+ * - Clear / Copy-results buttons live in the toolbar.
  */
 class PageView @JvmOverloads constructor(
     context: Context,
@@ -42,31 +42,30 @@ class PageView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
-    private val canvas = InkCanvasView(context)
-    private val liveView = InProgressStrokesView(context)
     private val renderer: StrokeRenderer = InkStrokeRenderer()
     private val tracker = FrameMetricsTracker()
-
     private val contentRect = Rect()
     private var lastMetricsUiMs = 0L
+
+    private val liveView = InProgressStrokesView(context)
+
+    private val canvas = InkCanvasView(context) {
+        // Live path is appended incrementally by the renderer; draw it here.
+        liveView.setLivePath(renderer.inProgressPath)
+        liveView.invalidate()
+    }
 
     init {
         setBackgroundColor(0xFFF5F5F0.toInt()) // off-white, edge-to-edge
 
-        // Live-stroke view overlays the canvas; both fill the content rect.
         val match = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-        liveView.layoutParams = match
         canvas.layoutParams = match
+        liveView.layoutParams = match
 
-        canvas.bind(renderer) { points: List<PointF> ->
-            liveView.setLiveStroke(
-                points.map { StrokePoint(it.x, it.y, SystemClock.uptimeMillis()) },
-                StrokeStyle()
-            )
-        }
+        canvas.bind(renderer)
 
         addView(canvas)
-        addView(liveView) // drawn on top of canvas
+        addView(liveView)      // drawn on top of canvas
         addView(buildToolbar())
 
         // Edge-to-edge: the window draws under the system bars; we read insets
@@ -86,7 +85,6 @@ class PageView @JvmOverloads constructor(
     }
 
     private fun buildToolbar(): LinearLayout {
-        // A small host row so Clear and Copy sit side by side.
         val row = LinearLayout(context).apply {
             layoutParams = LayoutParams(
                 LayoutParams.MATCH_PARENT,
@@ -101,7 +99,11 @@ class PageView @JvmOverloads constructor(
                 renderer.clear()
                 liveView.clearLiveStroke()
                 tracker.reset()
-                canvas.updateMetrics(FrameMetrics(0, 0, 0, 0, 0, 0, FrameMetrics.FIRST_DRAW_FRAME), 0)
+                canvas.setMetrics(
+                    FrameMetrics(0L, 0L, 0L, 0L, 0, 0L, FrameMetrics.FIRST_DRAW_FRAME),
+                    0L,
+                    0
+                )
             }
         }
         val copy = MaterialButton(context).apply {
@@ -123,11 +125,15 @@ class PageView @JvmOverloads constructor(
                 dropCount: Int
             ) {
                 tracker.onFrameTick()
-                // Throttle UI refreshes so frame metrics don't hammer the UI thread.
-                if (SystemClock.uptimeMillis() - lastMetricsUiMs > 250) {
+                // Refresh metrics text at most once per second; invalidate only
+                // the ink canvas when new data is ready, never per frame.
+                if (SystemClock.uptimeMillis() - lastMetricsUiMs > 1000) {
                     lastMetricsUiMs = SystemClock.uptimeMillis()
-                    val m = tracker.snapshot()
-                    canvas.updateMetrics(m, renderer.lastInputDelayMs)
+                    canvas.setMetrics(
+                        tracker.snapshot(),
+                        renderer.lastInputDelayMs,
+                        renderer.finishedStrokes.size
+                    )
                 }
             }
         }
@@ -136,8 +142,8 @@ class PageView @JvmOverloads constructor(
 
     private fun copyResults() {
         val m = tracker.snapshot()
-        val memoryInfo = Debug.MemoryInfo()
-        Debug.getMemoryInfo(memoryInfo)
+        val memoryInfo = android.os.Debug.MemoryInfo()
+        android.os.Debug.getMemoryInfo(memoryInfo)
         val pssKb = memoryInfo.totalPss
         val json = buildString {
             append("{")
