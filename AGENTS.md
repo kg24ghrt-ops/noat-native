@@ -19,6 +19,12 @@ This is a blank native Android app (Kotlin). No Ink API, no Rust yet.
 6. **Rust only after Milestone 1.** No Rust code, no NDK, no CMake, no
    `externalNativeBuild` until Milestone 1 is merged and verified on a physical
    device.
+7. **Budget.** Performance targets on the phone: p99 frame time under
+   16.7 ms on a dense page (100+ strokes), no worst-frame freezes while
+   writing, and memory that grows only with the number of strokes.
+   Every PR that adds code, a dependency, an abstraction, or a setting
+   must state the measured need for it. When in doubt, delete instead of
+   adding.
 
 ## Scope of this PR (Milestone 1)
 
