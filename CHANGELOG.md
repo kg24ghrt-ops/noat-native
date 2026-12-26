@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.1 (2026-12-26) — Frame metrics measure real frame duration
+
+### Changed
+- `FrameStatsTracker` (renamed from `FrameMetricsTracker`) now reads
+  `android.view.FrameMetrics.TOTAL_DURATION` from the
+  `Window.OnFrameMetricsAvailableListener` callback instead of measuring
+  callback intervals, so pauses in drawing no longer inflate worst frame time
+- First-draw frame tracked separately and excluded from p50/p90/p99, worst and
+  jank; reported as `firstDrawFrameMs`
+- Added `jankFrames` (>16.7 ms), `jankPercent` and `totalFrames` to the Copy
+  results JSON; `frameCount` is now the ring-buffer size (last 2000 frames)
+- Sorted copy only on snapshot; ring buffer avoids per-callback allocation
+- Renamed `FrameMetrics` data class to `FrameStats` to avoid clashing with
+  `android.view.FrameMetrics`
+
 ## 1.1.0 (2026-12-26) — Milestone 1: page view with ink and measurement
 
 ### Added

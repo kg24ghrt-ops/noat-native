@@ -40,7 +40,7 @@ class InkCanvasView @JvmOverloads constructor(
 
     private var renderer: StrokeRenderer? = null
 
-    var metrics: FrameMetrics? = null
+    var metrics: FrameStats? = null
         private set
     var inputDelayMs: Long = 0L
         private set
@@ -51,7 +51,7 @@ class InkCanvasView @JvmOverloads constructor(
         this.renderer = renderer
     }
 
-    fun setMetrics(metrics: FrameMetrics, inputDelayMs: Long, strokeCount: Int) {
+    fun setMetrics(metrics: FrameStats, inputDelayMs: Long, strokeCount: Int) {
         this.metrics = metrics
         this.inputDelayMs = inputDelayMs
         this.strokeCount = strokeCount

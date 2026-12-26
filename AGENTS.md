@@ -50,10 +50,12 @@ this PR.
   implementation (the Ink one), so a Rust-backed implementation can be
   added and compared in Milestone 2. No other abstraction.
 - Measurement overlay: p50 / p90 / p99 and worst frame time from
-  `Window.OnFrameMetricsAvailableListener`, plus a rough input-to-render
-  delay (`SystemClock.uptimeMillis()` minus `MotionEvent.eventTime` where
-  the stroke is committed). A "Copy results" button puts the numbers on the
-  clipboard as JSON, available at any time.
+  `Window.OnFrameMetricsAvailableListener` (real `TOTAL_DURATION`, not
+  callback intervals), plus rough input-to-render delay
+  (`SystemClock.uptimeMillis()` minus `MotionEvent.eventTime` where
+  the stroke is committed), jank frames (>16.7 ms) and jank percent,
+  first-draw frame time, and total frame count. A "Copy results" button
+  puts the numbers on the clipboard as JSON, available at any time.
 - A Clear button removes all strokes. No saving, paper, zoom, or Rust.
 - Version bump + `CHANGELOG.md` entry for the new version (rule 5).
 - Every source file stays under 400 lines of code (rule 3).

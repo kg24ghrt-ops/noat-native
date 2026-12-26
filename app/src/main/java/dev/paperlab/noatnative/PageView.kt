@@ -43,7 +43,7 @@ class PageView @JvmOverloads constructor(
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
     private val renderer: StrokeRenderer = InkStrokeRenderer()
-    private val tracker = FrameMetricsTracker()
+    private val tracker = FrameStatsTracker()
     private val contentRect = Rect()
     private var lastMetricsUiMs = 0L
 
@@ -100,7 +100,7 @@ class PageView @JvmOverloads constructor(
                 liveView.clearLiveStroke()
                 tracker.reset()
                 canvas.setMetrics(
-                    FrameMetrics(0L, 0L, 0L, 0L, 0, 0L, FrameMetrics.FIRST_DRAW_FRAME),
+                    FrameStats(-1.0, -1.0, -1.0, -1.0, 0, 0, 0, 0.0, -1.0),
                     0L,
                     0
                 )
@@ -124,7 +124,9 @@ class PageView @JvmOverloads constructor(
                 frameMetrics: android.view.FrameMetrics,
                 dropCount: Int
             ) {
-                tracker.onFrameTick()
+                val durationMs = frameMetrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION).toDouble() / 1_000_000.0
+                val isFirstDraw = frameMetrics.getMetric(android.view.FrameMetrics.FIRST_DRAW_FRAME) == 1L
+                tracker.onFrame(durationMs, isFirstDraw)
                 // Refresh metrics text at most once per second; invalidate only
                 // the ink canvas when new data is ready, never per frame.
                 if (SystemClock.uptimeMillis() - lastMetricsUiMs > 1000) {
@@ -152,7 +154,9 @@ class PageView @JvmOverloads constructor(
             append("\"p99Ms\":").append(m.p99Ms).append(',')
             append("\"worstMs\":").append(m.worstMs).append(',')
             append("\"frameCount\":").append(m.frameCount).append(',')
+            append("\"totalFrames\":").append(m.totalFrames).append(',')
             append("\"jankFrames\":").append(m.jankFrames).append(',')
+            append("\"jankPercent\":").append(m.jankPercent).append(',')
             append("\"firstDrawFrameMs\":").append(m.firstDrawFrameMs).append(',')
             append("\"inputDelayMs\":").append(renderer.lastInputDelayMs).append(',')
             append("\"strokeCount\":").append(renderer.finishedStrokes.size).append(',')
