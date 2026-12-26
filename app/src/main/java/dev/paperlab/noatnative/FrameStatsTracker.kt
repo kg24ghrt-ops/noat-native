@@ -11,15 +11,17 @@ package dev.paperlab.noatnative
  * Durations are milliseconds (Double). A fixed ring buffer holds the last 2000
  * frames with no per-callback allocation; sorting happens only in snapshot().
  */
+private const val RING_CAPACITY = 2000
+
 class FrameStatsTracker {
 
-    private val ring = DoubleArray(2000)
+    private val ring = DoubleArray(RING_CAPACITY)
     private var ringCount = 0
     private var ringPos = 0
 
     private var totalFrames = 0L
     private var jankFrames = 0L
-    private var firstDrawFrameMs: Double = -1.0
+    private var firstDrawFrameMs: Double = FrameStats.FIRST_DRAW_FRAME
 
     fun onFrame(durationMs: Double, isFirstDraw: Boolean) {
         totalFrames++
@@ -28,8 +30,8 @@ class FrameStatsTracker {
             return
         }
         ring[ringPos] = durationMs
-        ringPos = (ringPos + 1) % 2000
-        if (ringCount < 2000) ringCount++
+        ringPos = (ringPos + 1) % RING_CAPACITY
+        if (ringCount < RING_CAPACITY) ringCount++
         if (durationMs > 16.7) jankFrames++
     }
 
@@ -55,7 +57,7 @@ class FrameStatsTracker {
         ringPos = 0
         totalFrames = 0
         jankFrames = 0
-        firstDrawFrameMs = -1.0
+        firstDrawFrameMs = FrameStats.FIRST_DRAW_FRAME
     }
 
     private fun percentile(sorted: List<Double>, p: Double): Double {
