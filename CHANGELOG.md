@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.3 (2026-12-27) — Fix Copy results JSON
+
+### Fixed
+- `ResultsCopier` appended keys after `FrameStats.toJson()` had already closed
+  the object, producing invalid JSON; `FrameStats.toJsonFields()` now returns
+  the pairs without braces and `ResultsCopier.buildJson()` wraps them exactly
+  once, so the payload is valid JSON
+- Added a unit test for `ResultsCopier.buildJson` (valid flat object, every
+  expected key exactly once)
+
+### Changed
+- `FrameStats.toJson()` delegates to `toJsonFields()`; version bump 1.2.2 -> 1.2.3 (`versionCode` default 4 -> 5)
+
 ## 1.2.2 (2026-12-27) — Naming and cleanup
 
 ### Renamed
