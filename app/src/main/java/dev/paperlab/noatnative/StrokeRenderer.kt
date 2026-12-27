@@ -3,6 +3,7 @@ package dev.paperlab.noatnative
 import android.graphics.Canvas
 import android.graphics.Path
 import android.graphics.PointF
+import android.graphics.RectF
 
 /**
  * Geometry of a finished stroke, implementation-agnostic.
@@ -13,7 +14,16 @@ import android.graphics.PointF
 data class FinishedStrokeGeometry(
     val path: Path,
     val color: Int,
-    val width: Float
+    val width: Float,
+    /**
+     * Bounds of the path, expanded by half the stroke width so that the drawn
+     * stroke (with its round caps/joins) is fully contained.
+     */
+    val bounds: RectF,
+    /** Number of input points of this stroke before simplification. */
+    val pointCountRaw: Int,
+    /** Number of points of this stroke kept after simplification. */
+    val pointCountKept: Int
 )
 
 /**
@@ -36,5 +46,15 @@ interface StrokeRenderer {
     /** Live stroke path, appended to incrementally during touch (no list copies). */
     val inProgressPath: Path
     val lastInputDelayMs: Long
+    /** Sum of [FinishedStrokeGeometry.pointCountRaw] across finished strokes. */
+    val pointCountRaw: Int
+    /** Sum of [FinishedStrokeGeometry.pointCountKept] across finished strokes. */
+    val pointCountKept: Int
     fun drawFinished(canvas: Canvas)
+    /**
+     * Returns the dirty rect of live-stroke points added since the last call
+     * (expanded by the stroke width) and resets it. Empty when no point was
+     * added since the last take.
+     */
+    fun takeDirtyBounds(): RectF
 }

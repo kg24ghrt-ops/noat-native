@@ -31,9 +31,13 @@ class InProgressStrokesView @JvmOverloads constructor(
 
     private var livePath: Path = Path()
 
+    /**
+     * Updates the live path by reference. The caller ([PageView]) owns
+     * invalidation and passes a dirty rect, so touch moves only redraw the
+     * region the stroke actually touched.
+     */
     fun setLivePath(path: Path) {
         livePath = path
-        invalidate()
     }
 
     fun clearLiveStroke() {

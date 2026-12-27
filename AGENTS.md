@@ -49,6 +49,13 @@ this PR.
 - Drawing is behind a small `StrokeRenderer` interface with one
   implementation (the Ink one), so a Rust-backed implementation can be
   added and compared in Milestone 2. No other abstraction.
+- Finished strokes store a bounding `RectF` (expanded by half the stroke
+  width); `drawFinished` skips strokes where `canvas.quickReject(bounds)` is
+  true, so off-screen ink is not drawn per frame
+- Live points are simplified with Ramer–Douglas–Peucker (tolerance 0.4 px,
+  first and last points kept) at commit; the live view is invalidated with a
+  dirty rect (`liveView.invalidate(rect)`) instead of a full invalidate
+- "Copy results" JSON gains `pointCountRaw` and `pointCountKept`
 - Measurement overlay: p50 / p90 / p99 and worst frame time from
   `Window.OnFrameMetricsAvailableListener` (real `TOTAL_DURATION`, not
   callback intervals), plus rough input-to-render delay

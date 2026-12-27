@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.2.0 (2026-12-27) — Stroke simplification and culling
+
+### Added
+- `Simplify`: pure-Kotlin Ramer–Douglas–Peucker simplification (tolerance 0.4
+  px, first and last points kept), applied to live points at commit before
+  building the retained path; unit-tested (collinear points collapse, sharp
+  corners kept, endpoints preserved)
+- `FinishedStrokeGeometry` now stores `bounds` (expanded by half the stroke
+  width) plus `pointCountRaw`/`pointCountKept` per stroke
+- `StrokeRenderer` exposes `pointCountRaw` and `pointCountKept`; the Copy
+  results JSON gains `pointCountRaw` and `pointCountKept`
+- `drawFinished` skips strokes where `canvas.quickReject(bounds)` is true
+- Live strokes are invalidated with a dirty rect (expanded by the stroke
+  width) via `liveView.invalidate(rect)` instead of a full invalidate
+
+### Changed
+- `InProgressStrokesView.setLivePath` no longer invalidates itself; `PageView`
+  owns live-view invalidation with the renderer's dirty rect
+- Version bump 1.1.1 → 1.2.0 (`versionCode` default 2)
+
 ## 1.1.1 (2026-12-26) — Frame metrics measure real frame duration
 
 ### Changed
