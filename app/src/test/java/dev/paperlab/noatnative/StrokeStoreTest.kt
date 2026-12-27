@@ -245,4 +245,45 @@ public class StrokeStoreTest {
         assertEquals(listOf(1, 2), store.all.map { it.pointCountRaw })
         assertFalse(store.canRedo)
     }
+
+    @Test
+    public fun eraseIgnoresStrokeNoLongerPresent() {
+        val store = StrokeStore()
+        val a = stroke(1)
+        val b = stroke(2)
+        val gone = stroke(9) // never added to the store
+        store.add(a)
+        store.add(b)
+
+        // Erase a mix of a present stroke and one that is no longer present.
+        store.erase(listOf(a, gone))
+        assertEquals(listOf(2), store.all.map { it.pointCountRaw })
+        assertTrue(store.canUndo)
+
+        // The Erase action must hold only valid indices (never -1).
+        val restored = store.undo()
+        assertEquals(listOf(1), restored.map { it.pointCountRaw })
+        assertEquals(listOf(1, 2), store.all.map { it.pointCountRaw })
+        // Undoing an erase makes it redoable.
+        assertTrue(store.canRedo)
+    }
+
+    @Test
+    public fun eraseOnlyMissingStrokesTouchesNoHistory() {
+        val store = StrokeStore()
+        store.add(stroke(1))
+        store.add(stroke(2))
+
+        // Erasing strokes that are not in the store must not touch history.
+        store.erase(listOf(stroke(9), stroke(8)))
+
+        assertEquals(listOf(1, 2), store.all.map { it.pointCountRaw })
+        // Undo still removes the last-added stroke (2): no spurious Erase
+        // action was pushed by erasing missing strokes.
+        val undone = store.undo()
+        assertEquals(listOf(2), undone.map { it.pointCountRaw })
+        assertEquals(listOf(1), store.all.map { it.pointCountRaw })
+        // The undone Add is redoable: erasing missing strokes added no Erase action.
+        assertTrue(store.canRedo)
+    }
 }

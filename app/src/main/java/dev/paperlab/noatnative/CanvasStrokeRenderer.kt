@@ -109,6 +109,7 @@ class CanvasStrokeRenderer : StrokeRenderer {
         livePoints.clear()
         lastLivePoint = null
         dirtyBounds.setEmpty()
+        pendingErase.clear()
         inputDelayMs = 0L
         pointCountRawTotal = 0
         pointCountKeptTotal = 0
@@ -159,6 +160,15 @@ class CanvasStrokeRenderer : StrokeRenderer {
         if (pendingErase.isEmpty()) return
         store.erase(pendingErase.toList())
         pendingErase.clear()
+    }
+
+    override fun cancelErase(): List<FinishedStrokeGeometry> {
+        // Discard the pending erase: reveal the strokes hidden during this
+        // drag by returning them (caller invalidates their bounds), then clear
+        // the queue so they are not committed on a later completeErase.
+        val restored = pendingErase.toList()
+        pendingErase.clear()
+        return restored
     }
 
     override val finishedStrokes: List<FinishedStrokeGeometry>

@@ -104,6 +104,15 @@ interface StrokeRenderer {
      * erased this drag.
      */
     fun completeErase()
+
+    /**
+     * Discards the strokes removed by the current eraser drag without
+     * committing them. Clears the renderer's pending-erase set and returns the
+     * strokes that were hidden during this drag so the caller can invalidate
+     * their bounds and reveal them again. Returns an empty list when nothing
+     * was erased this drag.
+     */
+    fun cancelErase(): List<FinishedStrokeGeometry>
 }
 
 /**

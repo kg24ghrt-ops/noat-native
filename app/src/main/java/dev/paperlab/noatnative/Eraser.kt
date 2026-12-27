@@ -21,8 +21,25 @@ import kotlin.math.sqrt
  *   stroke before the per-segment distance test.
  */
 object Eraser {
-    /** Eraser radius in page coordinates. */
-    const val RADIUS_PX: Float = 12f
+    /**
+     * Generates the intermediate points that fill the gap from (x1, y1) to (x2, y2)
+     * at a maximum step of [maxStep], so a fast swipe never leaves a gap between
+     * touch samples where a stroke could be missed. Does not include (x1, y1);
+     * includes (x2, y2) as the final point when at least one step fits.
+     *
+     * @return an empty list when the distance is at most [maxStep].
+     */
+    fun intermediatePoints(x1: Float, y1: Float, x2: Float, y2: Float, maxStep: Float): List<Pair<Float, Float>> {
+        val dx = x2 - x1
+        val dy = y2 - y1
+        val dist = sqrt(dx * dx + dy * dy)
+        if (dist <= maxStep) return emptyList()
+        val steps = ((dist / maxStep) + 0.999f).toInt()
+        return (1 until steps).map { i ->
+            val t = i / steps.toFloat()
+            (x1 + dx * t) to (y1 + dy * t)
+        }
+    }
 
     data class Bounds(val left: Float, val top: Float, val right: Float, val bottom: Float)
 

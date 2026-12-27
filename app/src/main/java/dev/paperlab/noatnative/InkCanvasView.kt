@@ -10,7 +10,6 @@ import android.view.View
 import dev.paperlab.noatnative.invalidateStrokeBounds
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sqrt
 
 /**
  * The drawing surface of the page view.
@@ -88,7 +87,12 @@ class InkCanvasView @JvmOverloads constructor(
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (eraserMode) {
-                    // No ink is started; just consume so we receive the moves.
+                    // Erase under the touch point right away so a single tap
+                    // erases a stroke, and remember the point to fill gaps on
+                    // the following moves.
+                    val radius = eraserRadiusPx
+                    eraseUnder(event.x, event.y, radius)
+                    previousEraserPoint = PointF(event.x, event.y)
                     true
                 } else {
                     r.beginStroke(PointF(event.x, event.y), event.eventTime)
@@ -137,6 +141,9 @@ class InkCanvasView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_UP -> {
                 if (eraserMode) {
+                    // Test the final point before committing, so the last
+                    // sample (and a tap with no moves) is erased too.
+                    eraseUnder(event.x, event.y, eraserRadiusPx)
                     // One undoable batch for the whole drag.
                     r.completeErase()
                     onHistoryChanged()
@@ -154,8 +161,14 @@ class InkCanvasView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_CANCEL -> {
                 if (eraserMode) {
-                    r.completeErase()
-                    onHistoryChanged()
+                    // Discard the pending erase and reveal the strokes that
+                    // were hidden during this drag.
+                    val restored = r.cancelErase()
+                    if (restored.isNotEmpty()) {
+                        invalidateStrokeBounds(restored) { left, top, right, bottom ->
+                            invalidate(left, top, right, bottom)
+                        }
+                    }
                     previousEraserPoint = null
                     invalidate()
                     true
@@ -189,18 +202,13 @@ class InkCanvasView @JvmOverloads constructor(
     /**
      * Tests intermediate points along the segment from (x1, y1) to (x2, y2)
      * in steps of at most [radius] / 2, so fast swipes never leave a gap
-     * between touch samples where a stroke could be missed.
+     * between touch samples where a stroke could be missed. The endpoint
+     * (x2, y2) is tested separately by the caller ([eraseUnder]).
      */
     private fun eraseAlongPath(x1: Float, y1: Float, x2: Float, y2: Float, radius: Float) {
-        val dx = x2 - x1
-        val dy = y2 - y1
-        val dist = sqrt(dx * dx + dy * dy)
         val step = radius / 2f
-        if (dist <= step) return
-        val steps = ((dist / step) + 0.999f).toInt()
-        for (i in 1 until steps) {
-            val t = i / steps.toFloat()
-            eraseUnder(x1 + dx * t, y1 + dy * t, radius)
+        for ((px, py) in Eraser.intermediatePoints(x1, y1, x2, y2, step)) {
+            eraseUnder(px, py, radius)
         }
     }
 

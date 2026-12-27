@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.3.1 (2026-12-27) — Eraser follow-up (PR #6)
+
+### Added
+- `Eraser.intermediatePoints`: pure function returning the intermediate points
+  that fill the gap between two samples at a max step, unit-tested; used by
+  `InkCanvasView` so fast swipes never leave gaps during erasure.
+- `StrokeRenderer.cancelErase()`: discards the pending erase and returns the
+  strokes hidden during the drag so their bounds can be invalidated and
+  revealed again (matching the pen's cancel behavior).
+- `Eraser.ACTION_DOWN` now erases under the touch point and sets
+  `previousEraserPoint` so a single tap erases a stroke; `ACTION_UP` tests the
+  final point before `completeErase`.
+
+### Fixed
+- `StrokeStore.erase` ignores strokes that are not in the list (indexOf < 0),
+  so an `Erase` action never holds a -1 index.
+- `CanvasStrokeRenderer.clear()` now also clears the pending-erase set.
+- Deleted the unused `Eraser.RADIUS_PX` constant.
+
+### Changed
+- Version bump 1.3.0 -> 1.3.1 (`versionCode` default 6 -> 7)
+
 ## 1.3.0 (2026-12-27) — Undo/redo and stroke eraser (Milestone 2)
 
 ### Added

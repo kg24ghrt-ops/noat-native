@@ -66,15 +66,17 @@ class StrokeStore {
     /**
      * Removes [strokesToErase] from [strokes], records their original indices,
      * and pushes one [Erase] action. Does nothing (and touches no history)
-     * when the set is empty.
+     * when the set is empty. Strokes that are not in [strokes] (indexOf < 0)
+     * are ignored so an [Erase] action never holds a -1 index.
      */
     fun erase(strokesToErase: List<FinishedStrokeGeometry>) {
-        if (strokesToErase.isEmpty()) return
-        val indices = strokesToErase.map { strokes.indexOf(it) }
-        for (s in strokesToErase) {
+        val toErase = strokesToErase.filter { strokes.indexOf(it) >= 0 }
+        if (toErase.isEmpty()) return
+        val indices = toErase.map { strokes.indexOf(it) }
+        for (s in toErase) {
             strokes.remove(s)
         }
-        undoStack.add(HistoryAction.Erase(strokesToErase, indices))
+        undoStack.add(HistoryAction.Erase(toErase, indices))
         redoStack.clear()
     }
 
