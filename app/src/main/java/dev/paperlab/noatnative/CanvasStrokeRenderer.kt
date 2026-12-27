@@ -192,6 +192,7 @@ class CanvasStrokeRenderer : StrokeRenderer {
         // per-stroke allocation.
         if (!canvas.getClipBounds(clipRect)) return
         for (s in store.all) {
+            if (s in pendingErase) continue // erased this drag: hide until completeErase commits
             if (!intersects(clipRect, s.bounds)) continue
             finishedPaint.color = s.color
             finishedPaint.strokeWidth = s.width
