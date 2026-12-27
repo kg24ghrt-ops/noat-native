@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.3.0 (2026-12-27) — Undo/redo and stroke eraser (Milestone 2)
+
+### Added
+- `StrokeStore` keeps an undo stack and a redo stack: `undo` removes the last
+  finished stroke, `redo` restores it, and starting a new stroke clears the
+  redo stack; `clear` empties both
+- `CanvasStrokeRenderer` exposes `canUndo`/`canRedo`, `undo()` and `redo()` so
+  one undo restores either the last pen stroke or a whole erased set
+- `Eraser`: pure-Kotlin stroke eraser — while dragging, any finished stroke
+  whose simplified polyline comes within 12 px (page coordinates) of the touch
+  point is removed, using `bounds` for a quick reject before the per-segment
+  distance test; one erase drag removes a set of strokes as one undoable unit
+- Toolbar gains Undo, Redo and a Pen/Eraser toggle; Undo/Redo are disabled
+  when there is nothing to do
+- After undo, redo or erase, only the union of the changed strokes' bounds
+  (expanded by the stroke width) is invalidated, not the whole view
+- Unit tests for undo/redo order, redo cleared by a new stroke, eraser hits
+  and misses (including near-segment touches), erase-then-undo restoring order,
+  and Clear resetting history
+
+### Changed
+- `FinishedStrokeGeometry` now stores its simplified polyline (`points`) for
+  eraser hit-testing
+- Version bump 1.2.3 -> 1.3.0 (`versionCode` default 5 -> 6)
+
 ## 1.2.3 (2026-12-27) — Fix Copy results JSON
 
 ### Fixed

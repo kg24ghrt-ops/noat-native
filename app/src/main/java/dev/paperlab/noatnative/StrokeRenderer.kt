@@ -20,6 +20,8 @@ data class FinishedStrokeGeometry(
      * stroke (with its round caps/joins) is fully contained.
      */
     val bounds: RectF,
+    /** The simplified polyline (page coordinates), used for eraser hit-testing. */
+    val points: List<PointF>,
     /** Number of input points of this stroke before simplification. */
     val pointCountRaw: Int,
     /** Number of points of this stroke kept after simplification. */
@@ -57,4 +59,44 @@ interface StrokeRenderer {
      * added since the last take.
      */
     fun takeDirtyBounds(): RectF
+
+    // --- undo / redo (history lives in StrokeStore) ---
+
+    /** True when [undo] would remove a finished stroke. */
+    val canUndo: Boolean
+
+    /** True when [redo] would restore a batch of strokes. */
+    val canRedo: Boolean
+
+    /**
+     * Reverses the most recent change: restores an erased batch (one undoable
+     * unit, in original order) or removes the last finished stroke and pushes
+     * it onto the redo stack as a single-stroke batch. Returns the changed
+     * strokes, or an empty list when there is nothing to undo.
+     */
+    fun undo(): List<FinishedStrokeGeometry>
+
+    /**
+     * Restores the most recent undone batch, in its original relative order,
+     * returning the restored strokes (empty when there is nothing to redo).
+     */
+    fun redo(): List<FinishedStrokeGeometry>
+
+    // --- eraser ---
+
+    /**
+     * Eraser mode: removes finished strokes whose simplified polyline comes
+     * within the eraser radius of (x, y) [page coordinates], and returns the
+     * strokes removed by this call. Strokes are removed immediately so the
+     * view can invalidate their bounds; [completeErase] commits the whole
+     * drag as one undoable batch.
+     */
+    fun eraseAt(x: Float, y: Float): List<FinishedStrokeGeometry>
+
+    /**
+     * Commits the strokes removed by the current eraser drag as one undoable
+     * batch. Call once at finger-up (or cancel). No-op when nothing was
+     * erased this drag.
+     */
+    fun completeErase()
 }

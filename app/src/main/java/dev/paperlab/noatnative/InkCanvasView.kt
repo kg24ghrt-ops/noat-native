@@ -7,6 +7,8 @@ import android.graphics.PointF
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * The drawing surface of the page view.
@@ -55,6 +57,12 @@ class InkCanvasView @JvmOverloads constructor(
      */
     var toolbarBottom: Int = 0
 
+    /** When true, touch erases whole finished strokes instead of drawing ink. */
+    var eraserMode: Boolean = false
+
+    /** Called when the finished-stroke history changes (new stroke, undo, redo, erase, clear). */
+    var onHistoryChanged: () -> Unit = {}
+
     fun bind(renderer: StrokeRenderer) {
         this.renderer = renderer
     }
@@ -70,37 +78,108 @@ class InkCanvasView @JvmOverloads constructor(
         val r = renderer ?: return false
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                r.beginStroke(PointF(event.x, event.y), event.eventTime)
-                onLivePathChanged()
-                true
+                if (eraserMode) {
+                    // No ink is started; just consume so we receive the moves.
+                    true
+                } else {
+                    r.beginStroke(PointF(event.x, event.y), event.eventTime)
+                    onLivePathChanged()
+                    true
+                }
             }
             MotionEvent.ACTION_MOVE -> {
-                // Coalesce historical points; no list copies in the touch path.
-                val historySize = event.historySize
-                for (i in 0 until historySize) {
-                    r.addPoint(PointF(event.getHistoricalX(i), event.getHistoricalY(i)))
+                if (eraserMode) {
+                    // Erase whole strokes under the eraser; invalidate only
+                    // their bounds, not the whole view.
+                    var removed = false
+                    val historySize = event.historySize
+                    for (i in 0 until historySize) {
+                        removed = removed || eraseUnder(event.getHistoricalX(i), event.getHistoricalY(i))
+                    }
+                    removed = removed || eraseUnder(event.x, event.y)
+                    true
+                } else {
+                    // Coalesce historical points; no list copies in the touch path.
+                    val historySize = event.historySize
+                    for (i in 0 until historySize) {
+                        r.addPoint(PointF(event.getHistoricalX(i), event.getHistoricalY(i)))
+                    }
+                    r.addPoint(PointF(event.x, event.y))
+                    onLivePathChanged()
+                    true
                 }
-                r.addPoint(PointF(event.x, event.y))
-                onLivePathChanged()
-                true
             }
             MotionEvent.ACTION_UP -> {
-                r.addPoint(PointF(event.x, event.y))
-                r.commitStroke(event.eventTime)
-                onLivePathChanged()
-                invalidate() // finished stroke + live-stroke clear in one frame
-                true
+                if (eraserMode) {
+                    // One undoable batch for the whole drag.
+                    r.completeErase()
+                    onHistoryChanged()
+                    true
+                } else {
+                    r.addPoint(PointF(event.x, event.y))
+                    r.commitStroke(event.eventTime)
+                    onLivePathChanged()
+                    onHistoryChanged() // new finished stroke; redo stack cleared
+                    invalidate() // finished stroke + live-stroke clear in one frame
+                    true
+                }
             }
             MotionEvent.ACTION_CANCEL -> {
-                // A cancelled touch (e.g. system gesture took over) is not a
-                // finished stroke: discard the live path without saving it.
-                r.cancelStroke()
-                onLivePathChanged()
-                invalidate() // finished stroke + live-stroke clear in one frame
-                true
+                if (eraserMode) {
+                    r.completeErase()
+                    onHistoryChanged()
+                    true
+                } else {
+                    // A cancelled touch (e.g. system gesture took over) is not a
+                    // finished stroke: discard the live path without saving it.
+                    r.cancelStroke()
+                    onLivePathChanged()
+                    invalidate() // finished stroke + live-stroke clear in one frame
+                    true
+                }
             }
             else -> false
         }
+    }
+
+    /**
+     * Erases finished strokes within the eraser radius of (x, y) and
+     * invalidates only the union of their bounds (expanded by the stroke
+     * width).
+     */
+    private fun eraseUnder(x: Float, y: Float): Boolean {
+        val r = renderer ?: return false
+        val removed = r.eraseAt(x, y)
+        if (removed.isEmpty()) return false
+        invalidateStrokes(removed)
+        return true
+    }
+
+    /**
+     * Invalidates the union of [strokes]' bounds, expanded by each stroke's
+     * width, so nothing outside the changed region is redrawn.
+     */
+    private fun invalidateStrokes(strokes: List<FinishedStrokeGeometry>) {
+        var first = true
+        var left = 0f
+        var top = 0f
+        var right = 0f
+        var bottom = 0f
+        for (s in strokes) {
+            if (first) {
+                left = s.bounds.left - s.width
+                top = s.bounds.top - s.width
+                right = s.bounds.right + s.width
+                bottom = s.bounds.bottom + s.width
+                first = false
+            } else {
+                left = min(left, s.bounds.left - s.width)
+                top = min(top, s.bounds.top - s.width)
+                right = max(right, s.bounds.right + s.width)
+                bottom = max(bottom, s.bounds.bottom + s.width)
+            }
+        }
+        if (!first) invalidate(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
     }
 
     override fun onDraw(canvas: Canvas) {
