@@ -2,7 +2,6 @@ package dev.paperlab.noatnative
 
 import android.app.Activity
 import android.content.Context
-import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -17,6 +16,7 @@ import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
+import dev.paperlab.noatnative.invalidateStrokeBounds
 import com.google.android.material.button.MaterialButton
 
 /**
@@ -43,9 +43,9 @@ class PageView @JvmOverloads constructor(
     private val renderer: StrokeRenderer = CanvasStrokeRenderer()
     private val tracker = FrameStatsTracker()
     private val results = ResultsCopier(context, tracker, renderer)
-    private val contentRect = Rect()
     private var lastMetricsUiMs = 0L
     private var frameMetricsStarted = false
+    private var eraserMode = false
 
     private val liveView = LiveStrokeView(context)
 
@@ -60,6 +60,10 @@ class PageView @JvmOverloads constructor(
         )
     }
 
+    /** Undo / Redo toolbar buttons, refreshed after every history change. */
+    private lateinit var undoButton: MaterialButton
+    private lateinit var redoButton: MaterialButton
+
     init {
         setBackgroundColor(0xFFF5F5F0.toInt()) // off-white, edge-to-edge
 
@@ -72,10 +76,14 @@ class PageView @JvmOverloads constructor(
         addView(canvas)
         addView(liveView)      // drawn on top of canvas
 
+        canvas.onHistoryChanged = { refreshToolbar() }
+
         val toolbar = buildToolbar()
         val toolbarHeight = toolbar.layoutParams.height
         canvas.toolbarBottom = toolbarHeight // draw measurement text below the toolbar
         addView(toolbar)
+
+        refreshToolbar()
 
         // Edge-to-edge: the window draws under the system bars; we read insets
         // deliberately and keep the page content rect inset-free.
@@ -83,11 +91,6 @@ class PageView @JvmOverloads constructor(
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            contentRect.set(
-                bars.left, bars.top,
-                (width - bars.right).coerceAtLeast(bars.left),
-                (height - bars.bottom).coerceAtLeast(bars.top)
-            )
             if (!frameMetricsStarted) {
                 frameMetricsStarted = true
                 startFrameMetrics()
@@ -105,6 +108,35 @@ class PageView @JvmOverloads constructor(
             orientation = LinearLayout.HORIZONTAL
         }
 
+        undoButton = MaterialButton(context).apply {
+            text = "Undo"
+            setOnClickListener {
+                val changed = renderer.undo()
+                if (changed.isNotEmpty()) {
+                    invalidateChanged(*changed.toTypedArray())
+                    refreshToolbar()
+                }
+            }
+        }
+        redoButton = MaterialButton(context).apply {
+            text = "Redo"
+            setOnClickListener {
+                val restored = renderer.redo()
+                if (restored.isNotEmpty()) {
+                    invalidateChanged(*restored.toTypedArray())
+                    refreshToolbar()
+                }
+            }
+        }
+        val mode = MaterialButton(context).apply {
+            text = "Pen"
+            setOnClickListener {
+                eraserMode = !eraserMode
+                text = if (eraserMode) "Eraser" else "Pen"
+                canvas.eraserMode = eraserMode
+                refreshToolbar()
+            }
+        }
         val clear = MaterialButton(context).apply {
             text = "Clear"
             setOnClickListener {
@@ -116,6 +148,7 @@ class PageView @JvmOverloads constructor(
                     0L,
                     0
                 )
+                refreshToolbar()
             }
         }
         val copy = MaterialButton(context).apply {
@@ -123,9 +156,29 @@ class PageView @JvmOverloads constructor(
             setOnClickListener { results.copy() }
         }
 
+        row.addView(undoButton)
+        row.addView(redoButton)
+        row.addView(mode)
         row.addView(clear)
         row.addView(copy)
         return row
+    }
+
+    /** Re-evaluates the enabled state of Undo/Redo after a history change. */
+    private fun refreshToolbar() {
+        undoButton.isEnabled = renderer.canUndo
+        redoButton.isEnabled = renderer.canRedo
+    }
+
+    /**
+     * Invalidates only the union of [strokes]' bounds, expanded by each
+     * stroke's width, after undo/redo/erase changed them.
+     */
+    private fun invalidateChanged(vararg strokes: FinishedStrokeGeometry) {
+        if (strokes.isEmpty()) return
+        invalidateStrokeBounds(strokes.toList()) { left, top, right, bottom ->
+            canvas.invalidate(left, top, right, bottom)
+        }
     }
 
     private fun startFrameMetrics() {

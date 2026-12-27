@@ -12,9 +12,9 @@ android {
         minSdk = 24
         targetSdk = 36
 
-        val buildNumber = (project.findProperty("buildNumber") as? String)?.toInt() ?: 5
+        val buildNumber = (project.findProperty("buildNumber") as? String)?.toInt() ?: 7
         versionCode = buildNumber
-        versionName = "1.2.3"
+        versionName = "1.3.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -32,6 +32,7 @@ android {
                 keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
             }
         }
+
     }
 
     buildTypes {

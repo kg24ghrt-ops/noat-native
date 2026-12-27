@@ -1,5 +1,71 @@
 # Changelog
 
+## 1.3.1 (2026-12-27) — Eraser follow-up (PR #6)
+
+### Added
+- `Eraser.intermediatePoints`: pure function returning the intermediate points
+  that fill the gap between two samples at a max step, unit-tested; used by
+  `InkCanvasView` so fast swipes never leave gaps during erasure.
+- `StrokeRenderer.cancelErase()`: discards the pending erase and returns the
+  strokes hidden during the drag so their bounds can be invalidated and
+  revealed again (matching the pen's cancel behavior).
+- `Eraser.ACTION_DOWN` now erases under the touch point and sets
+  `previousEraserPoint` so a single tap erases a stroke; `ACTION_UP` tests the
+  final point before `completeErase`.
+
+### Fixed
+- `StrokeStore.erase` ignores strokes that are not in the list (indexOf < 0),
+  so an `Erase` action never holds a -1 index.
+- `CanvasStrokeRenderer.clear()` now also clears the pending-erase set.
+- Deleted the unused `Eraser.RADIUS_PX` constant.
+
+### Changed
+- Version bump 1.3.0 -> 1.3.1 (`versionCode` default 6 -> 7)
+
+## 1.3.0 (2026-12-27) — Undo/redo and stroke eraser (Milestone 2)
+
+### Added
+- `StrokeStore` keeps a single linear history on two stacks (`undoStack`,
+  `redoStack`) with `Add` and `Erase` actions; `undo` reverses the most recent
+  action, `redo` re-applies it, and starting a new stroke clears the redo
+  stack; `clear` empties both. An `Erase` action records the original storage
+  indices of removed strokes so `undo` re-inserts them at the same positions,
+  preserving z-order and "last stroke".
+- `CanvasStrokeRenderer` exposes `canUndo`/`canRedo`, `undo()` and `redo()`
+  backed by `StrokeStore`; `beginStroke` no longer clears redo, so a cancelled
+  pen touch never wipes the redo stack.
+- `Eraser`: pure-Kotlin stroke eraser — while dragging, any finished stroke
+  whose simplified polyline comes within a density-based radius (~10 dp,
+  converted to px in `InkCanvasView`) of the touch point is hit, using `bounds`
+  for a quick reject before the per-segment distance test. Intermediate points
+  along the path between consecutive touch samples (step at most radius/2) are
+  tested so fast swipes leave no gaps. One erase drag removes a set of strokes
+  as one undoable unit; an empty erase touches no history.
+- Toolbar gains Undo, Redo and a Pen/Eraser toggle; Undo/Redo are disabled
+  when there is nothing to do
+- After undo, redo or erase, only the union of the changed strokes' bounds
+  (expanded by the stroke width) is invalidated, not the whole view. The
+  union-of-bounds invalidation lives in one shared helper
+  (`invalidateStrokeBounds`) used by both `InkCanvasView` and `PageView`.
+- Unit tests for undo/redo order, redo cleared by a new stroke, eraser hits
+  and misses (including near-segment and gap cases), erase-then-undo ordering,
+  multiple erase drags undoing separately in reverse order, erase redo, empty
+  erase leaving history unchanged, drawing after erase keeping the erase
+  undoable, and cancelled touch preserving redo
+
+### Fixed
+- `CanvasStrokeRenderer.eraseAt` no longer mutates `store.all` while iterating
+  it, which previously threw `ConcurrentModificationException` on the erased
+  stroke's successor and crashed the app
+- `InkCanvasView` eraser `ACTION_MOVE` now calls `eraseUnder` unconditionally
+  for every historical point and the current point (no short-circuit), so no
+  stroke under the eraser is skipped
+
+### Changed
+- `FinishedStrokeGeometry` now stores its simplified polyline (`points`) for
+  eraser hit-testing
+- Version bump 1.2.3 -> 1.3.0 (`versionCode` default 5 -> 6)
+
 ## 1.2.3 (2026-12-27) — Fix Copy results JSON
 
 ### Fixed
