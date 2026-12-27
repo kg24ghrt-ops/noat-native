@@ -16,9 +16,8 @@ import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
+import dev.paperlab.noatnative.invalidateStrokeBounds
 import com.google.android.material.button.MaterialButton
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * The page view: fills the screen in edge-to-edge mode.
@@ -177,22 +176,9 @@ class PageView @JvmOverloads constructor(
      */
     private fun invalidateChanged(vararg strokes: FinishedStrokeGeometry) {
         if (strokes.isEmpty()) return
-        var left: Float
-        var top: Float
-        var right: Float
-        var bottom: Float
-        left = strokes[0].bounds.left - strokes[0].width
-        top = strokes[0].bounds.top - strokes[0].width
-        right = strokes[0].bounds.right + strokes[0].width
-        bottom = strokes[0].bounds.bottom + strokes[0].width
-        for (i in 1 until strokes.size) {
-            val s = strokes[i]
-            left = min(left, s.bounds.left - s.width)
-            top = min(top, s.bounds.top - s.width)
-            right = max(right, s.bounds.right + s.width)
-            bottom = max(bottom, s.bounds.bottom + s.width)
+        invalidateStrokeBounds(strokes.toList()) { left, top, right, bottom ->
+            canvas.invalidate(left, top, right, bottom)
         }
-        canvas.invalidate(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
     }
 
     private fun startFrameMetrics() {

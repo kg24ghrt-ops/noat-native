@@ -4,6 +4,8 @@ import android.graphics.Canvas
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Geometry of a finished stroke, implementation-agnostic.
@@ -86,12 +88,15 @@ interface StrokeRenderer {
 
     /**
      * Eraser mode: removes finished strokes whose simplified polyline comes
-     * within the eraser radius of (x, y) [page coordinates], and returns the
-     * strokes removed by this call. Strokes are removed immediately so the
-     * view can invalidate their bounds; [completeErase] commits the whole
-     * drag as one undoable batch.
+     * within [radius] of (x, y) [page coordinates], and returns the strokes
+     * hit by this call. Strokes are NOT removed from the store here; the
+     * renderer collects hits during a drag and [completeErase] hands the
+     * whole set to [StrokeStore.erase] as ONE action at finger-up/cancel.
+     *
+     * [radius] is the eraser radius in page coordinates (density-based px,
+     * computed by the view).
      */
-    fun eraseAt(x: Float, y: Float): List<FinishedStrokeGeometry>
+    fun eraseAt(x: Float, y: Float, radius: Float): List<FinishedStrokeGeometry>
 
     /**
      * Commits the strokes removed by the current eraser drag as one undoable
@@ -99,4 +104,29 @@ interface StrokeRenderer {
      * erased this drag.
      */
     fun completeErase()
+}
+
+/**
+ * Invalidates the union of [strokes]' bounds, expanded by each stroke's
+ * width, by calling [invalidate] with the resulting rect. Kept in one place
+ * so both [InkCanvasView] (live erase feedback) and [PageView] (undo/redo)
+ * use identical invalidation logic.
+ */
+fun invalidateStrokeBounds(
+    strokes: List<FinishedStrokeGeometry>,
+    invalidate: (Int, Int, Int, Int) -> Unit
+) {
+    if (strokes.isEmpty()) return
+    var left = strokes[0].bounds.left - strokes[0].width
+    var top = strokes[0].bounds.top - strokes[0].width
+    var right = strokes[0].bounds.right + strokes[0].width
+    var bottom = strokes[0].bounds.bottom + strokes[0].width
+    for (i in 1 until strokes.size) {
+        val s = strokes[i]
+        left = min(left, s.bounds.left - s.width)
+        top = min(top, s.bounds.top - s.width)
+        right = max(right, s.bounds.right + s.width)
+        bottom = max(bottom, s.bounds.bottom + s.width)
+    }
+    invalidate(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
 }

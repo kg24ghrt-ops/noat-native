@@ -62,4 +62,16 @@ public class EraserTest {
         val bounds = boundsOf(points, 0f)
         assertFalse(Eraser.touches<Pt>(points, { it.x }, { it.y }, bounds, 0f, 0f, Eraser.RADIUS_PX))
     }
+
+    @Test
+    public fun touchMidwayBetweenDistantSamplesHits() {
+        // Two samples 200px apart; the eraser radius (12px) alone would not
+        // catch a stroke 60px from either sample, but a touch midway along
+        // the segment is on the stroke path. This is the gap case that
+        // intermediate path testing in InkCanvasView is meant to catch.
+        val points = listOf(Pt(0f, 0f), Pt(200f, 0f))
+        val bounds = boundsOf(points, 0f)
+        assertTrue(Eraser.touches<Pt>(points, { it.x }, { it.y }, bounds, 100f, 1f, Eraser.RADIUS_PX))
+        assertTrue(Eraser.touches<Pt>(points, { it.x }, { it.y }, bounds, 100f, 11f, Eraser.RADIUS_PX))
+    }
 }

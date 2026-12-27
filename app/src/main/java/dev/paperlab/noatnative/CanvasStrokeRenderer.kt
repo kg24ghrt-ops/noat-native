@@ -56,8 +56,8 @@ class CanvasStrokeRenderer : StrokeRenderer {
         livePath.moveTo(point.x, point.y)
         livePoints.add(point)
         expandDirty(point.x, point.y)
-        // A new stroke invalidates any pending redo.
-        store.clearRedo()
+        // NOTE: do NOT clear redo here. add() on commit clears redo, so a
+        // cancelled touch no longer wipes the redo stack.
     }
 
     override fun addPoint(point: PointF) {
@@ -123,8 +123,8 @@ class CanvasStrokeRenderer : StrokeRenderer {
         dirtyBounds.setEmpty()
     }
 
-    /** Strokes removed by the current eraser drag, awaiting [completeErase]. */
-    private val eraseBatch = mutableListOf<FinishedStrokeGeometry>()
+    /** Strokes hit by the current eraser drag, awaiting [completeErase]. */
+    private val pendingErase = mutableListOf<FinishedStrokeGeometry>()
 
     override val canUndo: Boolean
         get() = store.canUndo
@@ -136,24 +136,17 @@ class CanvasStrokeRenderer : StrokeRenderer {
 
     override fun redo(): List<FinishedStrokeGeometry> = store.redo()
 
-    override fun eraseAt(x: Float, y: Float): List<FinishedStrokeGeometry> {
-        // Collect matches first, then remove them after the iteration so we
-        // never mutate `store.all` while iterating it (which would throw
-        // ConcurrentModificationException on the erased stroke's successor).
-        val toRemove = mutableListOf<FinishedStrokeGeometry>()
+    override fun eraseAt(x: Float, y: Float, radius: Float): List<FinishedStrokeGeometry> {
+        // Collect hits without mutating store.all while iterating it; the
+        // actual removal happens as ONE action in completeErase.
+        val removed = mutableListOf<FinishedStrokeGeometry>()
         for (s in store.all) {
-            if (s in eraseBatch) continue // already removed by this drag
+            if (s in pendingErase) continue // already queued by this drag
             if (Eraser.touches(
                     s.points, { it.x }, { it.y },
                     Eraser.Bounds(s.bounds.left, s.bounds.top, s.bounds.right, s.bounds.bottom),
-                    x, y, Eraser.RADIUS_PX)) {
-                toRemove.add(s)
-            }
-        }
-        val removed = mutableListOf<FinishedStrokeGeometry>()
-        for (s in toRemove) {
-            if (store.removeStroke(s)) {
-                eraseBatch.add(s)
+                    x, y, radius)) {
+                pendingErase.add(s)
                 removed.add(s)
             }
         }
@@ -161,11 +154,11 @@ class CanvasStrokeRenderer : StrokeRenderer {
     }
 
     override fun completeErase() {
-        // Commit the strokes removed by this drag as one undoable batch.
-        // They were already removed from the store by eraseAt; here we only
-        // record the batch so a single undo restores the whole set.
-        store.recordEraseBatch(eraseBatch.toList())
-        eraseBatch.clear()
+        // Hand the whole drag to the store as ONE Erase action. An empty
+        // erase touches no history at all.
+        if (pendingErase.isEmpty()) return
+        store.erase(pendingErase.toList())
+        pendingErase.clear()
     }
 
     override val finishedStrokes: List<FinishedStrokeGeometry>

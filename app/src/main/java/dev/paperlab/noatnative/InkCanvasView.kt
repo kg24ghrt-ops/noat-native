@@ -7,8 +7,10 @@ import android.graphics.PointF
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import dev.paperlab.noatnative.invalidateStrokeBounds
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * The drawing surface of the page view.
@@ -60,6 +62,13 @@ class InkCanvasView @JvmOverloads constructor(
     /** When true, touch erases whole finished strokes instead of drawing ink. */
     var eraserMode: Boolean = false
 
+    /** Previous eraser touch point, used to fill gaps between samples. */
+    private var previousEraserPoint: PointF? = null
+
+    /** Eraser radius in page pixels: about 10 dp, density-scaled. */
+    private val eraserRadiusPx: Float
+        get() = 10f * resources.displayMetrics.density
+
     /** Called when the finished-stroke history changes (new stroke, undo, redo, erase, clear). */
     var onHistoryChanged: () -> Unit = {}
 
@@ -89,14 +98,31 @@ class InkCanvasView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_MOVE -> {
                 if (eraserMode) {
-                    // Erase whole strokes under the eraser; invalidate only
-                    // their bounds, not the whole view.
-                    var removed = false
+                    // Erase whole strokes under the eraser. Test every
+                    // historical point and the current point unconditionally
+                    // (no short-circuit), plus intermediate points along the
+                    // path from the previous position so fast swipes leave
+                    // no gaps. Invalidate only the touched bounds.
+                    val radius = eraserRadiusPx
                     val historySize = event.historySize
+                    var prevX = previousEraserPoint?.x
+                    var prevY = previousEraserPoint?.y
+
                     for (i in 0 until historySize) {
-                        removed = removed || eraseUnder(event.getHistoricalX(i), event.getHistoricalY(i))
+                        val hx = event.getHistoricalX(i)
+                        val hy = event.getHistoricalY(i)
+                        if (prevX != null) eraseAlongPath(prevX, prevY!!, hx, hy, radius)
+                        eraseUnder(hx, hy, radius)
+                        prevX = hx
+                        prevY = hy
                     }
-                    removed = removed || eraseUnder(event.x, event.y)
+
+                    val cx = event.x
+                    val cy = event.y
+                    if (prevX != null) eraseAlongPath(prevX, prevY!!, cx, cy, radius)
+                    eraseUnder(cx, cy, radius)
+
+                    previousEraserPoint = PointF(cx, cy)
                     true
                 } else {
                     // Coalesce historical points; no list copies in the touch path.
@@ -114,6 +140,8 @@ class InkCanvasView @JvmOverloads constructor(
                     // One undoable batch for the whole drag.
                     r.completeErase()
                     onHistoryChanged()
+                    previousEraserPoint = null
+                    invalidate() // redraw without erased strokes
                     true
                 } else {
                     r.addPoint(PointF(event.x, event.y))
@@ -128,6 +156,8 @@ class InkCanvasView @JvmOverloads constructor(
                 if (eraserMode) {
                     r.completeErase()
                     onHistoryChanged()
+                    previousEraserPoint = null
+                    invalidate()
                     true
                 } else {
                     // A cancelled touch (e.g. system gesture took over) is not a
@@ -143,43 +173,35 @@ class InkCanvasView @JvmOverloads constructor(
     }
 
     /**
-     * Erases finished strokes within the eraser radius of (x, y) and
-     * invalidates only the union of their bounds (expanded by the stroke
-     * width).
+     * Erases finished strokes within [radius] of (x, y) and invalidates only
+     * the union of their bounds (expanded by the stroke width).
      */
-    private fun eraseUnder(x: Float, y: Float): Boolean {
-        val r = renderer ?: return false
-        val removed = r.eraseAt(x, y)
-        if (removed.isEmpty()) return false
-        invalidateStrokes(removed)
-        return true
+    private fun eraseUnder(x: Float, y: Float, radius: Float) {
+        val r = renderer ?: return
+        val removed = r.eraseAt(x, y, radius)
+        if (removed.isNotEmpty()) {
+            invalidateStrokeBounds(removed) { left, top, right, bottom ->
+                invalidate(left, top, right, bottom)
+            }
+        }
     }
 
     /**
-     * Invalidates the union of [strokes]' bounds, expanded by each stroke's
-     * width, so nothing outside the changed region is redrawn.
+     * Tests intermediate points along the segment from (x1, y1) to (x2, y2)
+     * in steps of at most [radius] / 2, so fast swipes never leave a gap
+     * between touch samples where a stroke could be missed.
      */
-    private fun invalidateStrokes(strokes: List<FinishedStrokeGeometry>) {
-        var first = true
-        var left = 0f
-        var top = 0f
-        var right = 0f
-        var bottom = 0f
-        for (s in strokes) {
-            if (first) {
-                left = s.bounds.left - s.width
-                top = s.bounds.top - s.width
-                right = s.bounds.right + s.width
-                bottom = s.bounds.bottom + s.width
-                first = false
-            } else {
-                left = min(left, s.bounds.left - s.width)
-                top = min(top, s.bounds.top - s.width)
-                right = max(right, s.bounds.right + s.width)
-                bottom = max(bottom, s.bounds.bottom + s.width)
-            }
+    private fun eraseAlongPath(x1: Float, y1: Float, x2: Float, y2: Float, radius: Float) {
+        val dx = x2 - x1
+        val dy = y2 - y1
+        val dist = sqrt(dx * dx + dy * dy)
+        val step = radius / 2f
+        if (dist <= step) return
+        val steps = ((dist / step) + 0.999f).toInt()
+        for (i in 1 until steps) {
+            val t = i / steps.toFloat()
+            eraseUnder(x1 + dx * t, y1 + dy * t, radius)
         }
-        if (!first) invalidate(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
     }
 
     override fun onDraw(canvas: Canvas) {

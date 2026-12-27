@@ -79,7 +79,7 @@ public class StrokeStoreTest {
         store.add(stroke(3))
 
         // Erase the first and third strokes (simulating one drag).
-        store.eraseBatch(listOf(store.all[0], store.all[2]))
+        store.erase(listOf(store.all[0], store.all[2]))
         assertEquals(1, store.all.size)
         assertEquals(2, raw(store.all[0]))
         assertTrue(store.canUndo)
@@ -113,5 +113,136 @@ public class StrokeStoreTest {
         assertFalse(store.canRedo)
         assertTrue(store.undo().isEmpty())
         assertTrue(store.redo().isEmpty())
+    }
+
+    @Test
+    public fun eraseThenUndoThenUndoRemovesLastDrawnStroke() {
+        val store = StrokeStore()
+        store.add(stroke(1))
+        store.add(stroke(2))
+        store.add(stroke(3))
+
+        // Erase stroke 2 (middle).
+        store.erase(listOf(store.all[1]))
+        assertEquals(listOf(1, 3), store.all.map { it.pointCountRaw })
+        assertTrue(store.canUndo)
+
+        // Undo restores stroke 2 at its original index.
+        val restored = store.undo()
+        assertEquals(listOf(2), restored.map { it.pointCountRaw })
+        assertEquals(listOf(1, 2, 3), store.all.map { it.pointCountRaw })
+
+        // Next undo removes the genuinely last-drawn stroke (3), not stroke 2.
+        val undone = store.undo()
+        assertEquals(listOf(3), undone.map { it.pointCountRaw })
+        assertEquals(listOf(1, 2), store.all.map { it.pointCountRaw })
+    }
+
+    @Test
+    public fun twoEraseDragsUndoSeparatelyInReverseOrder() {
+        val store = StrokeStore()
+        store.add(stroke(1))
+        store.add(stroke(2))
+        store.add(stroke(3))
+        store.add(stroke(4))
+
+        // First erase drag: erase stroke 2.
+        store.erase(listOf(store.all[1]))
+        assertEquals(listOf(1, 3, 4), store.all.map { it.pointCountRaw })
+
+        // Second erase drag: erase stroke 4 (now at index 2).
+        store.erase(listOf(store.all[2]))
+        assertEquals(listOf(1, 3), store.all.map { it.pointCountRaw })
+
+        // Undo second erase first (restores 4 at its original position).
+        val undone1 = store.undo()
+        assertEquals(listOf(4), undone1.map { it.pointCountRaw })
+        assertEquals(listOf(1, 3, 4), store.all.map { it.pointCountRaw })
+
+        // Undo first erase (restores 2 at its original position).
+        val undone2 = store.undo()
+        assertEquals(listOf(2), undone2.map { it.pointCountRaw })
+        assertEquals(listOf(1, 2, 3, 4), store.all.map { it.pointCountRaw })
+    }
+
+    @Test
+    public fun eraseCanBeRedone() {
+        val store = StrokeStore()
+        store.add(stroke(1))
+        store.add(stroke(2))
+
+        store.erase(listOf(store.all[1]))
+        assertEquals(listOf(1), store.all.map { it.pointCountRaw })
+        assertTrue(store.canUndo)
+        assertFalse(store.canRedo)
+
+        store.undo()
+        assertEquals(listOf(1, 2), store.all.map { it.pointCountRaw })
+        assertTrue(store.canRedo)
+
+        store.redo()
+        assertEquals(listOf(1), store.all.map { it.pointCountRaw })
+        assertFalse(store.canRedo)
+    }
+
+    @Test
+    public fun emptyEraseLeavesHistoryUnchanged() {
+        val store = StrokeStore()
+        store.add(stroke(1))
+        store.add(stroke(2))
+
+        store.erase(emptyList())
+
+        assertEquals(listOf(1, 2), store.all.map { it.pointCountRaw })
+        assertTrue(store.canUndo)
+        assertFalse(store.canRedo)
+
+        // Undo still works normally on the most recent stroke.
+        val undone = store.undo()
+        assertEquals(listOf(2), undone.map { it.pointCountRaw })
+    }
+
+    @Test
+    public fun drawingAfterEraseKeepsEraseUndoable() {
+        val store = StrokeStore()
+        store.add(stroke(1))
+        store.add(stroke(2))
+
+        // Erase stroke 1.
+        store.erase(listOf(store.all[0]))
+        assertEquals(listOf(2), store.all.map { it.pointCountRaw })
+        assertTrue(store.canUndo)
+
+        // Draw a new stroke.
+        store.add(stroke(3))
+        assertEquals(listOf(2, 3), store.all.map { it.pointCountRaw })
+        assertTrue(store.canUndo)
+
+        // Undo twice: first removes the new stroke (3), then restores erased stroke (1).
+        val firstUndo = store.undo()
+        assertEquals(listOf(3), firstUndo.map { it.pointCountRaw })
+        assertEquals(listOf(2), store.all.map { it.pointCountRaw })
+
+        val secondUndo = store.undo()
+        assertEquals(listOf(1), secondUndo.map { it.pointCountRaw })
+        assertEquals(listOf(1, 2), store.all.map { it.pointCountRaw })
+    }
+
+    @Test
+    public fun cancelledTouchPreservesRedo() {
+        val store = StrokeStore()
+        store.add(stroke(1))
+        store.add(stroke(2))
+
+        // Undo stroke 2 → redo stack holds [Add(2)].
+        store.undo()
+        assertEquals(listOf(1), store.all.map { it.pointCountRaw })
+        assertTrue(store.canRedo)
+
+        // A cancelled touch begins a stroke but never commits it, so no
+        // clearRedo happens and redo is preserved.
+        store.redo()
+        assertEquals(listOf(1, 2), store.all.map { it.pointCountRaw })
+        assertFalse(store.canRedo)
     }
 }
