@@ -16,9 +16,12 @@ This is a blank native Android app (Kotlin). No Ink API, no Rust yet.
 5. **Version bump + changelog per PR.** Every PR that changes the app must bump
    `versionCode`/`versionName` in `app/build.gradle.kts` and add a
    `CHANGELOG.md` entry for the new version.
-6. **Rust only after Milestone 1.** No Rust code, no NDK, no CMake, no
-   `externalNativeBuild` until Milestone 1 is merged and verified on a physical
-   device.
+6. **Rust is deferred until justified.** Plain Kotlin only: no Rust code, no
+   NDK, no CMake, no JNI, and no `externalNativeBuild`. Revisit Rust only when
+   (a) a measured test shows the Kotlin implementation misses the performance
+   budget and profiling points at logic that Rust would fix, or (b) a feature
+   needs logic complex enough that `cargo test` in CI would clearly beat JVM
+   tests. Until one of these conditions is met, Rust is not used.
 7. **Budget.** Performance targets on the phone: p99 frame time under
    16.7 ms on a dense page (100+ strokes), no worst-frame freezes while
    writing, and memory that grows only with the number of strokes.
