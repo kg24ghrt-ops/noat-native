@@ -95,9 +95,9 @@ data class FrameStats(
         )
     }
 
-    fun toJson(): String =
+    /** Comma-separated key/value pairs, without the surrounding braces. */
+    fun toJsonFields(): String =
         buildString {
-            append('{')
             append("\"p50Ms\":").append(p50Ms).append(',')
             append("\"p90Ms\":").append(p90Ms).append(',')
             append("\"p99Ms\":").append(p99Ms).append(',')
@@ -107,6 +107,7 @@ data class FrameStats(
             append("\"jankFrames\":").append(jankFrames).append(',')
             append("\"jankPercent\":").append(jankPercent).append(',')
             append("\"firstDrawFrameMs\":").append(firstDrawFrameMs)
-            append('}')
         }
+
+    fun toJson(): String = "{" + toJsonFields() + "}"
 }
