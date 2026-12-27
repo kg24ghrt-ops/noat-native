@@ -11,18 +11,18 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Ink-backed [StrokeRenderer] over plain Android Canvas.
+ * Canvas-backed [StrokeRenderer] over plain Android Canvas.
  *
- * Finished strokes live in [Ink] as retained [Path]s, each built once at
- * commit time from the Ramer–Douglas–Peucker simplified point list
+ * Finished strokes live in [StrokeStore] as retained [Path]s, each built once
+ * at commit time from the Ramer–Douglas–Peucker simplified point list
  * ([Simplify], tolerance 0.4 px; first and last points kept). [drawFinished]
  * draws the stored paths with no rebuilding and no list copies per frame,
  * skipping strokes whose bounds do not intersect the canvas clip (using
  * [Canvas.getClipBounds], which works on all API levels). The live stroke is
  * built incrementally in [livePath] with no per-event list copies.
  */
-class InkStrokeRenderer : StrokeRenderer {
-    private val ink = Ink()
+class CanvasStrokeRenderer : StrokeRenderer {
+    private val store = StrokeStore()
     private val livePath = Path()
     private val livePoints = ArrayList<PointF>()
     private val color = 0xFF000000.toInt()
@@ -81,7 +81,7 @@ class InkStrokeRenderer : StrokeRenderer {
                     lineTo(kept[i].x, kept[i].y)
                 }
             }
-            ink.add(
+            store.add(
                 FinishedStrokeGeometry(
                     path,
                     color,
@@ -101,7 +101,7 @@ class InkStrokeRenderer : StrokeRenderer {
     }
 
     override fun clear() {
-        ink.clear()
+        store.clear()
         livePath.reset()
         livePoints.clear()
         lastLivePoint = null
@@ -121,7 +121,7 @@ class InkStrokeRenderer : StrokeRenderer {
     }
 
     override val finishedStrokes: List<FinishedStrokeGeometry>
-        get() = ink.all
+        get() = store.all
 
     override val inProgressPath: Path
         get() = livePath
@@ -150,7 +150,7 @@ class InkStrokeRenderer : StrokeRenderer {
         // [Canvas.quickReject], which is API 30+). Fetch once per call, no
         // per-stroke allocation.
         if (!canvas.getClipBounds(clipRect)) return
-        for (s in ink.all) {
+        for (s in store.all) {
             if (!intersects(clipRect, s.bounds)) continue
             finishedPaint.color = s.color
             finishedPaint.strokeWidth = s.width

@@ -15,7 +15,7 @@ import android.view.View
  * - Touch uses [MotionEvent.getX]/[MotionEvent.getY] — the view's own local
  *   coordinates — never rawX/rawY.
  * - Finished strokes are drawn by the [StrokeRenderer] as retained paths.
- * - The live stroke is drawn by a sibling [InProgressStrokesView], driven by
+ * - The live stroke is drawn by a sibling [LiveStrokeView], driven by
  *   [onLivePathChanged] which runs in the same UI pass as each touch event.
  * - On ACTION_UP/CANCEL the canvas is invalidated in the same pass that
  *   clears the live stroke, so the finished-stroke handoff is a single frame
@@ -46,6 +46,14 @@ class InkCanvasView @JvmOverloads constructor(
         private set
     var strokeCount: Int = 0
         private set
+
+    /**
+     * Bottom of the toolbar overlaying this view (set by [PageView]); the
+     * measurement text is drawn below it so the Clear/Copy buttons do not
+     * hide it. Zero means the toolbar height is unknown yet and the text is
+     * drawn at the top.
+     */
+    var toolbarBottom: Int = 0
 
     fun bind(renderer: StrokeRenderer) {
         this.renderer = renderer
@@ -110,6 +118,6 @@ class InkCanvasView @JvmOverloads constructor(
             append("  firstDraw: ").append(m.firstDrawFrameMs)
             append("  strokes: ").append(strokeCount)
         }
-        canvas.drawText(text, 8f, 24f, metricsPaint)
+        canvas.drawText(text, 8f, (toolbarBottom + 24).toFloat(), metricsPaint)
     }
 }

@@ -10,11 +10,10 @@ import android.view.View
 /**
  * Renders the live (in-progress) stroke.
  *
- * This is a stand-in for androidx.ink.InProgressStrokesView built on plain
- * Android Canvas. It draws the renderer's [InkStrokeRenderer.inProgressPath]
- * by reference, so the touch path appends incrementally with no list copies.
+ * Draws the renderer's [CanvasStrokeRenderer.inProgressPath] by reference, so
+ * the touch path appends incrementally with no list copies.
  */
-class InProgressStrokesView @JvmOverloads constructor(
+class LiveStrokeView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0

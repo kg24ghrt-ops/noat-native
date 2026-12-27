@@ -32,6 +32,7 @@ public class FrameStatsTrackerTest {
         assertEquals(3, s.frameCount)
         assertEquals(4, s.totalFrames)
         assertEquals(2, s.jankFrames) // 20.0 and 30.0 are both over 16.7 ms
+        assertEquals(66.67, s.jankPercent, 0.01) // 2 jank of 3 measured frames
     }
 
     @Test
@@ -44,6 +45,19 @@ public class FrameStatsTrackerTest {
         assertEquals(1, s.jankFrames)
         assertEquals(3, s.totalFrames)
         assertEquals(33.33, s.jankPercent, 0.01)
+    }
+
+    @Test
+    public fun jankPercentExcludesFirstDrawFrame() {
+        val t = FrameStatsTracker()
+        t.onFrame(100.0, true) // first draw: counts toward totalFrames, not the jank denominator
+        t.onFrame(20.0, false) // jank
+        t.onFrame(10.0, false)
+        t.onFrame(10.0, false)
+        val s = t.snapshot()
+        assertEquals(4, s.totalFrames)
+        assertEquals(1, s.jankFrames)
+        assertEquals(33.33, s.jankPercent, 0.01) // 1 jank of 3 measured frames
     }
 
     @Test

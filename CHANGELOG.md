@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.2 (2026-12-27) — Naming and cleanup
+
+### Renamed
+- `Ink` (stroke list) -> `StrokeStore`
+- `InkStrokeRenderer` -> `CanvasStrokeRenderer`
+- `InProgressStrokesView` (ink/ package) -> `LiveStrokeView`, moved into the main package; `ink/` package deleted
+- `PageView.copyResults` JSON now built via `FrameStats.toJson()`; clipboard code moved to `ResultsCopier`
+
+### Added
+- `FrameStats.EMPTY` all-sentinel stats, used by the Clear button instead of an inline `FrameStats(-1.0, ...)`
+- `FrameStatsTracker.jankPercent` now computed over measured frames only (the first-draw frame is excluded from the denominator)
+- `FrameStatsTracker` comment noting percentiles cover the last 2000 frames while `totalFrames` and `jankFrames` cover everything since `reset()`
+
+### Changed
+- Measurement overlay text is drawn below the toolbar so the Clear/Copy buttons do not hide it
+- `PageCoords.viewToPage` and its test removed (nothing used them)
+- Version bump 1.2.1 -> 1.2.2 (`versionCode` default 3 -> 4)
+
 ## 1.2.1 (2026-12-27) — Culling API fix and dirty-rect seeding
 
 ### Fixed
@@ -27,7 +45,7 @@
   width) via `liveView.invalidate(rect)` instead of a full invalidate
 
 ### Changed
-- `InProgressStrokesView.setLivePath` no longer invalidates itself; `PageView`
+- `LiveStrokeView.setLivePath` no longer invalidates itself; `PageView`
   owns live-view invalidation with the renderer's dirty rect
 - Version bump 1.1.1 → 1.2.0 (`versionCode` default 2)
 
@@ -55,10 +73,10 @@
 - Drawing uses the page view's local coordinates (`event.x`/`event.y`),
   never `rawX`/`rawY`; one pure `viewToPage` function converts view
   coordinates to page coordinates
-- Live strokes via a stand-in `InProgressStrokesView`; finished strokes kept as
+- Live strokes via a stand-in `LiveStrokeView`; finished strokes kept as
   retained geometry (paths) drawn with plain Android Canvas — no bitmap baking,
   no androidx.ink dependency
-- `StrokeRenderer` interface with one Ink implementation, ready for a
+- `StrokeRenderer` interface with one Canvas implementation, ready for a
   Rust-backed implementation to be compared in Milestone 2
 - On-screen measurement overlay: p50/p90/p99 and worst frame time from
   `Window.OnFrameMetricsAvailableListener`, plus rough input-to-render delay
