@@ -22,11 +22,14 @@ class FrameStatsTracker {
     private var totalFrames = 0L
     private var jankFrames = 0L
     private var firstDrawFrameMs: Double = FrameStats.FIRST_DRAW_FRAME
+    /** True once the first-draw frame has been measured. */
+    private var firstDrawSeen = false
 
     fun onFrame(durationMs: Double, isFirstDraw: Boolean) {
         totalFrames++
         if (isFirstDraw) {
             firstDrawFrameMs = durationMs
+            firstDrawSeen = true
             return
         }
         ring[ringPos] = durationMs
@@ -38,7 +41,9 @@ class FrameStatsTracker {
     fun snapshot(): FrameStats {
         val count = ringCount
         val buf = if (count == 0) emptyList<Double>() else ring.copyOf(count).sorted()
-        val jankPercent = if (totalFrames == 0L) 0.0 else jankFrames * 100.0 / totalFrames
+        // Percentiles cover the last 2000 frames; totalFrames and jankFrames cover everything since reset().
+        val measuredFrames = totalFrames - (if (firstDrawSeen) 1L else 0L)
+        val jankPercent = if (measuredFrames == 0L) 0.0 else jankFrames * 100.0 / measuredFrames
         return FrameStats(
             p50Ms = percentile(buf, 0.50),
             p90Ms = percentile(buf, 0.90),
@@ -82,6 +87,12 @@ data class FrameStats(
     companion object {
         /** Sentinel used when no first-draw frame has been measured yet. */
         const val FIRST_DRAW_FRAME = -1.0
+
+        /** All-sentinel stats shown before any frame has been measured. */
+        val EMPTY = FrameStats(
+            FIRST_DRAW_FRAME, FIRST_DRAW_FRAME, FIRST_DRAW_FRAME, FIRST_DRAW_FRAME,
+            0, 0, 0, 0.0, FIRST_DRAW_FRAME
+        )
     }
 
     fun toJson(): String =

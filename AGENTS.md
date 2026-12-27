@@ -43,11 +43,11 @@ this PR.
 - Drawing coordinates are the page view's local coordinates (`event.x` /
   `event.y`), never `rawX`/`rawY`. One pure function converts view
   coordinates to page coordinates; unit tests cover a non-zero top inset.
-- Live strokes use `androidx.ink.InProgressStrokesView`; finished strokes
-  are kept as geometry (paths) via the Ink rendering module — no bitmap
-  baking.
+- Live strokes are rendered by `LiveStrokeView`, a plain-Canvas stand-in;
+  finished strokes are kept as geometry (paths) drawn with plain Android Canvas
+  — no bitmap baking, no androidx.ink.
 - Drawing is behind a small `StrokeRenderer` interface with one
-  implementation (the Ink one), so a Rust-backed implementation can be
+  implementation (`CanvasStrokeRenderer`), so a Rust-backed implementation can be
   added and compared in Milestone 2. No other abstraction.
 - Finished strokes store a bounding `RectF` (expanded by half the stroke
   width); `drawFinished` skips strokes whose bounds do not intersect the

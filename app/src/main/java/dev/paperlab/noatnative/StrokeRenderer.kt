@@ -31,7 +31,7 @@ data class FinishedStrokeGeometry(
  *
  * All coordinates are page coordinates (the page view's own local coordinate
  * space). There is exactly one implementation in this milestone
- * ([InkStrokeRenderer], backed by plain Android Canvas); Milestone 2 may add
+ * ([CanvasStrokeRenderer], backed by plain Android Canvas); Milestone 2 may add
  * a Rust-backed implementation behind this same interface.
  *
  * This milestone does not use androidx.ink.

@@ -1,8 +1,6 @@
 package dev.paperlab.noatnative
 
 import android.app.Activity
-import android.content.ClipboardManager
-import android.content.ClipData
 import android.content.Context
 import android.graphics.Rect
 import android.os.Handler
@@ -16,7 +14,6 @@ import android.view.Window
 import android.view.Window.OnFrameMetricsAvailableListener
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
@@ -29,11 +26,12 @@ import com.google.android.material.button.MaterialButton
  *   page content rect is the inset-free area.
  * - Touch lands on [InkCanvasView] which uses its own local coordinates
  *   ([MotionEvent.getX]/[getY]), never rawX/rawY.
- * - [InProgressStrokesView] renders the live stroke; finished strokes are
- *   drawn by the [StrokeRenderer].
+ * - [LiveStrokeView] renders the live stroke; finished strokes are drawn by
+ *   the [StrokeRenderer].
  * - Frame metrics are drawn by [InkCanvasView] at most once per second from
  *   [PageView.startFrameMetrics]; the frame listener never drives per-frame
- *   invalidation of the ink canvas.
+ *   invalidation of the ink canvas. The measurement text is drawn below the
+ *   toolbar so the Clear/Copy buttons do not hide it.
  * - Clear / Copy-results buttons live in the toolbar.
  */
 class PageView @JvmOverloads constructor(
@@ -42,13 +40,14 @@ class PageView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
-    private val renderer: StrokeRenderer = InkStrokeRenderer()
+    private val renderer: StrokeRenderer = CanvasStrokeRenderer()
     private val tracker = FrameStatsTracker()
+    private val results = ResultsCopier(context, tracker, renderer)
     private val contentRect = Rect()
     private var lastMetricsUiMs = 0L
     private var frameMetricsStarted = false
 
-    private val liveView = InProgressStrokesView(context)
+    private val liveView = LiveStrokeView(context)
 
     private val canvas = InkCanvasView(context) {
         // Live path is appended incrementally by the renderer; draw it here.
@@ -72,7 +71,11 @@ class PageView @JvmOverloads constructor(
 
         addView(canvas)
         addView(liveView)      // drawn on top of canvas
-        addView(buildToolbar())
+
+        val toolbar = buildToolbar()
+        val toolbarHeight = toolbar.layoutParams.height
+        canvas.toolbarBottom = toolbarHeight // draw measurement text below the toolbar
+        addView(toolbar)
 
         // Edge-to-edge: the window draws under the system bars; we read insets
         // deliberately and keep the page content rect inset-free.
@@ -109,7 +112,7 @@ class PageView @JvmOverloads constructor(
                 liveView.clearLiveStroke()
                 tracker.reset()
                 canvas.setMetrics(
-                    FrameStats(-1.0, -1.0, -1.0, -1.0, 0, 0, 0, 0.0, -1.0),
+                    FrameStats.EMPTY,
                     0L,
                     0
                 )
@@ -117,7 +120,7 @@ class PageView @JvmOverloads constructor(
         }
         val copy = MaterialButton(context).apply {
             text = "Copy results"
-            setOnClickListener { copyResults() }
+            setOnClickListener { results.copy() }
         }
 
         row.addView(clear)
@@ -150,36 +153,4 @@ class PageView @JvmOverloads constructor(
         }
         window.addOnFrameMetricsAvailableListener(listener, Handler(Looper.getMainLooper()))
     }
-
-    private fun copyResults() {
-        val m = tracker.snapshot()
-        val memoryInfo = android.os.Debug.MemoryInfo()
-        android.os.Debug.getMemoryInfo(memoryInfo)
-        val pssKb = memoryInfo.totalPss
-        val json = buildString {
-            append("{")
-            append("\"p50Ms\":").append(m.p50Ms).append(',')
-            append("\"p90Ms\":").append(m.p90Ms).append(',')
-            append("\"p99Ms\":").append(m.p99Ms).append(',')
-            append("\"worstMs\":").append(m.worstMs).append(',')
-            append("\"frameCount\":").append(m.frameCount).append(',')
-            append("\"totalFrames\":").append(m.totalFrames).append(',')
-            append("\"jankFrames\":").append(m.jankFrames).append(',')
-            append("\"jankPercent\":").append(m.jankPercent).append(',')
-            append("\"firstDrawFrameMs\":").append(m.firstDrawFrameMs).append(',')
-            append("\"inputDelayMs\":").append(renderer.lastInputDelayMs).append(',')
-            append("\"strokeCount\":").append(renderer.finishedStrokes.size).append(',')
-            append("\"pointCountRaw\":").append(renderer.pointCountRaw).append(',')
-            append("\"pointCountKept\":").append(renderer.pointCountKept).append(',')
-            append("\"pssKb\":").append(pssKb)
-            append("}")
-        }
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("noat_metrics", json))
-        Toast.makeText(context, "Results copied", Toast.LENGTH_SHORT).show()
-    }
-
-    /** View coordinates -> page coordinates, using the page content rect. */
-    fun viewToPage(viewX: Float, viewY: Float): PagePoint =
-        viewToPage(viewX, viewY, contentRect.left.toFloat(), contentRect.top.toFloat())
 }
