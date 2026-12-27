@@ -53,7 +53,12 @@ class PageView @JvmOverloads constructor(
     private val canvas = InkCanvasView(context) {
         // Live path is appended incrementally by the renderer; draw it here.
         liveView.setLivePath(renderer.inProgressPath)
-        liveView.invalidate()
+        // Invalidate only the region the live stroke touched since the last
+        // frame (expanded by the stroke width), not the whole view.
+        val dirty = renderer.takeDirtyBounds()
+        if (dirty.isEmpty) liveView.invalidate() else liveView.invalidate(
+            dirty.left.toInt(), dirty.top.toInt(), dirty.right.toInt(), dirty.bottom.toInt()
+        )
     }
 
     init {
@@ -164,6 +169,8 @@ class PageView @JvmOverloads constructor(
             append("\"firstDrawFrameMs\":").append(m.firstDrawFrameMs).append(',')
             append("\"inputDelayMs\":").append(renderer.lastInputDelayMs).append(',')
             append("\"strokeCount\":").append(renderer.finishedStrokes.size).append(',')
+            append("\"pointCountRaw\":").append(renderer.pointCountRaw).append(',')
+            append("\"pointCountKept\":").append(renderer.pointCountKept).append(',')
             append("\"pssKb\":").append(pssKb)
             append("}")
         }
