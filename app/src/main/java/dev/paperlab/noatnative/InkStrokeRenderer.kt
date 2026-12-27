@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
+import android.graphics.Rect
 import android.os.SystemClock
 import kotlin.math.max
 import kotlin.math.min
@@ -16,7 +17,8 @@ import kotlin.math.min
  * commit time from the Ramer–Douglas–Peucker simplified point list
  * ([Simplify], tolerance 0.4 px; first and last points kept). [drawFinished]
  * draws the stored paths with no rebuilding and no list copies per frame,
- * skipping strokes whose bounds `canvas.quickReject`s. The live stroke is
+ * skipping strokes whose bounds do not intersect the canvas clip (using
+ * [Canvas.getClipBounds], which works on all API levels). The live stroke is
  * built incrementally in [livePath] with no per-event list copies.
  */
 class InkStrokeRenderer : StrokeRenderer {
@@ -28,6 +30,12 @@ class InkStrokeRenderer : StrokeRenderer {
 
     /** Bounds of points added since the last [takeDirtyBounds], expanded by [width]. */
     private val dirtyBounds = RectF()
+
+    /** Reused clip rect for the per-frame culling test (no per-stroke allocation). */
+    private val clipRect = Rect()
+
+    /** Last live-stroke point, used to seed the dirty rect after [takeDirtyBounds]. */
+    private var lastLivePoint: PointF? = null
 
     private val finishedPaint = Paint().apply {
         isAntiAlias = true
@@ -44,6 +52,7 @@ class InkStrokeRenderer : StrokeRenderer {
         livePath.reset()
         livePoints.clear()
         dirtyBounds.setEmpty()
+        lastLivePoint = point
         livePath.moveTo(point.x, point.y)
         livePoints.add(point)
         expandDirty(point.x, point.y)
@@ -52,6 +61,7 @@ class InkStrokeRenderer : StrokeRenderer {
     override fun addPoint(point: PointF) {
         livePath.lineTo(point.x, point.y)
         livePoints.add(point)
+        lastLivePoint = point
         expandDirty(point.x, point.y)
     }
 
@@ -86,6 +96,7 @@ class InkStrokeRenderer : StrokeRenderer {
         }
         livePath.reset()
         livePoints.clear()
+        lastLivePoint = null
         dirtyBounds.setEmpty()
     }
 
@@ -93,6 +104,7 @@ class InkStrokeRenderer : StrokeRenderer {
         ink.clear()
         livePath.reset()
         livePoints.clear()
+        lastLivePoint = null
         dirtyBounds.setEmpty()
         inputDelayMs = 0L
         pointCountRawTotal = 0
@@ -104,6 +116,7 @@ class InkStrokeRenderer : StrokeRenderer {
         // a cancelled touch is not a completed stroke.
         livePath.reset()
         livePoints.clear()
+        lastLivePoint = null
         dirtyBounds.setEmpty()
     }
 
@@ -126,12 +139,19 @@ class InkStrokeRenderer : StrokeRenderer {
     override fun takeDirtyBounds(): RectF {
         val result = RectF(dirtyBounds)
         dirtyBounds.setEmpty()
+        // Seed the next dirty rect with the last live point so the segment
+        // from it to the next batch is inside the invalidated region.
+        lastLivePoint?.let { expandDirty(it.x, it.y) }
         return result
     }
 
     override fun drawFinished(canvas: Canvas) {
+        // [Canvas.getClipBounds] works on all API levels (unlike
+        // [Canvas.quickReject], which is API 30+). Fetch once per call, no
+        // per-stroke allocation.
+        if (!canvas.getClipBounds(clipRect)) return
         for (s in ink.all) {
-            if (canvas.quickReject(s.bounds)) continue
+            if (!intersects(clipRect, s.bounds)) continue
             finishedPaint.color = s.color
             finishedPaint.strokeWidth = s.width
             canvas.drawPath(s.path, finishedPaint)
@@ -166,5 +186,13 @@ class InkStrokeRenderer : StrokeRenderer {
         }
         val half = width / 2f
         return RectF(minX - half, minY - half, maxX + half, maxY + half)
+    }
+
+    /** True when [clip] (a [Rect]) and [bounds] (a [RectF]) overlap. No allocation. */
+    private fun intersects(clip: Rect, bounds: RectF): Boolean {
+        return bounds.left < clip.right.toFloat()
+            && bounds.right > clip.left.toFloat()
+            && bounds.top < clip.bottom.toFloat()
+            && bounds.bottom > clip.top.toFloat()
     }
 }

@@ -50,8 +50,8 @@ this PR.
   implementation (the Ink one), so a Rust-backed implementation can be
   added and compared in Milestone 2. No other abstraction.
 - Finished strokes store a bounding `RectF` (expanded by half the stroke
-  width); `drawFinished` skips strokes where `canvas.quickReject(bounds)` is
-  true, so off-screen ink is not drawn per frame
+  width); `drawFinished` skips strokes whose bounds do not intersect the
+  canvas clip (via `Canvas.getClipBounds`, works on all API levels)
 - Live points are simplified with Ramer–Douglas–Peucker (tolerance 0.4 px,
   first and last points kept) at commit; the live view is invalidated with a
   dirty rect (`liveView.invalidate(rect)`) instead of a full invalidate
