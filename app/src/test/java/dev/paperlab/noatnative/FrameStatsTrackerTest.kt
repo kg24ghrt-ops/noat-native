@@ -87,7 +87,7 @@ public class FrameStatsTrackerTest {
     @Test
     public fun buildJsonProducesValidFlatJson() {
         val stats = FrameStats(1.5, 2.5, 3.5, 4.5, 10, 100, 3, 30.0, 0.5)
-        val json = ResultsCopier.buildJson(stats, 50L, 7, 100, 80, 1234L)
+        val json = ResultsCopier.buildJson(stats, 50L, 7, 100, 80, 1234L, 10L, 5L, 2000L)
         assertTrue(json.startsWith("{"))
         assertTrue(json.endsWith("}"))
         assertTrue("exactly one opening brace", json.count { it == '{' } == 1)
@@ -97,7 +97,7 @@ public class FrameStatsTrackerTest {
             "p50Ms", "p90Ms", "p99Ms", "worstMs", "frameCount",
             "totalFrames", "jankFrames", "jankPercent", "firstDrawFrameMs",
             "inputDelayMs", "strokeCount", "pointCountRaw",
-            "pointCountKept", "pssKb"
+            "pointCountKept", "pssKb", "saveMs", "loadMs", "fileBytes"
         )
         for (key in keys) {
             // Each key appears exactly once as "key":.

@@ -286,4 +286,63 @@ public class StrokeStoreTest {
         // The undone Add is redoable: erasing missing strokes added no Erase action.
         assertTrue(store.canRedo)
     }
+
+    @Test
+    public fun addMarksDirty() {
+        val store = StrokeStore()
+        assertFalse(store.isDirty)
+        store.add(stroke(1))
+        assertTrue(store.isDirty)
+    }
+
+    @Test
+    public fun eraseMarksDirty() {
+        val store = StrokeStore()
+        store.add(stroke(1))
+        store.markSaved()
+        assertFalse(store.isDirty)
+        store.erase(listOf(store.all[0]))
+        assertTrue(store.isDirty)
+    }
+
+    @Test
+    public fun clearMarksDirty() {
+        val store = StrokeStore()
+        store.add(stroke(1))
+        store.markSaved()
+        assertFalse(store.isDirty)
+        store.clear()
+        assertTrue(store.isDirty)
+    }
+
+    @Test
+    public fun markSavedClearsDirty() {
+        val store = StrokeStore()
+        store.add(stroke(1))
+        assertTrue(store.isDirty)
+        store.markSaved()
+        assertFalse(store.isDirty)
+    }
+
+    @Test
+    public fun replaceWithLoadsStrokesWithoutHistoryAndMarksSaved() {
+        val store = StrokeStore()
+        store.add(stroke(1))
+        store.add(stroke(2))
+        assertTrue(store.canUndo)
+
+        store.replaceWith(listOf(stroke(3), stroke(4)))
+        assertEquals(listOf(3, 4), store.all.map { it.pointCountRaw })
+        // No history was added by loading.
+        assertFalse(store.canUndo)
+        assertFalse(store.canRedo)
+        // A loaded page is considered saved.
+        assertFalse(store.isDirty)
+
+        // Normal history still works after a load.
+        store.add(stroke(5))
+        assertTrue(store.canUndo)
+        val undone = store.undo()
+        assertEquals(listOf(5), undone.map { it.pointCountRaw })
+    }
 }

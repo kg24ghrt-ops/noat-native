@@ -12,9 +12,9 @@ android {
         minSdk = 24
         targetSdk = 36
 
-        val buildNumber = (project.findProperty("buildNumber") as? String)?.toInt() ?: 7
+        val buildNumber = (project.findProperty("buildNumber") as? String)?.toInt() ?: 8
         versionCode = buildNumber
-        versionName = "1.3.1"
+        versionName = "1.4.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

@@ -30,6 +30,23 @@ class StrokeStore {
     private val undoStack = mutableListOf<HistoryAction>()
     private val redoStack = mutableListOf<HistoryAction>()
 
+    /** True when the stroke list has changed since the last save. */
+    private var dirty = false
+
+    /** True when the stroke list has changed since the last save. */
+    val isDirty: Boolean
+        get() = dirty
+
+    /** Marks the page as changed (needs saving). */
+    fun markDirty() {
+        dirty = true
+    }
+
+    /** Marks the page as saved (no pending changes). */
+    fun markSaved() {
+        dirty = false
+    }
+
     /** One change to the stroke history. */
     sealed interface HistoryAction {
         /** A stroke was added at the end of [strokes]. */
@@ -49,6 +66,7 @@ class StrokeStore {
         strokes.add(stroke)
         undoStack.add(HistoryAction.Add(stroke))
         redoStack.clear()
+        markDirty()
     }
 
     /** The retained strokes. Returns the live list (no copy per frame). */
@@ -78,6 +96,7 @@ class StrokeStore {
         }
         undoStack.add(HistoryAction.Erase(toErase, indices))
         redoStack.clear()
+        markDirty()
     }
 
     /**
@@ -142,5 +161,21 @@ class StrokeStore {
         strokes.clear()
         undoStack.clear()
         redoStack.clear()
+        markDirty()
+    }
+
+    /** Returns a snapshot of the current strokes (for saving). */
+    fun snapshot(): List<FinishedStrokeGeometry> = strokes.toList()
+
+    /**
+     * Replaces all strokes with [strokes], without adding history entries.
+     * Used when loading a saved page. Marks the page as saved.
+     */
+    fun replaceWith(strokes: List<FinishedStrokeGeometry>) {
+        this.strokes.clear()
+        this.strokes.addAll(strokes)
+        undoStack.clear()
+        redoStack.clear()
+        markSaved()
     }
 }

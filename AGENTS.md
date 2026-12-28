@@ -69,3 +69,10 @@ this PR.
 - A Clear button removes all strokes. No saving, paper, zoom, or Rust.
 - Version bump + `CHANGELOG.md` entry for the new version (rule 5).
 - Every source file stays under 400 lines of code (rule 3).
+
+## Milestones
+
+- M1 — page+ink+measurement: done (PR #2).
+- M2 — undo/redo/eraser: done (PR #6).
+- M3 — save/load: this PR (`.noat` file format, PageFile, PageStorage, dirty-flag save on `onStop`, load before first draw; Clear marks dirty; Copy results gains saveMs/loadMs/fileBytes).
+- Rust: only later if a measured need appears (rule 6). No Rust in this PR.

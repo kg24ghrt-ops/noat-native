@@ -137,6 +137,13 @@ class CanvasStrokeRenderer : StrokeRenderer {
 
     override fun redo(): List<FinishedStrokeGeometry> = store.redo()
 
+    override val isDirty: Boolean
+        get() = store.isDirty
+
+    override fun markSaved() {
+        store.markSaved()
+    }
+
     override fun eraseAt(x: Float, y: Float, radius: Float): List<FinishedStrokeGeometry> {
         // Collect hits without mutating store.all while iterating it; the
         // actual removal happens as ONE action in completeErase.
@@ -173,6 +180,34 @@ class CanvasStrokeRenderer : StrokeRenderer {
 
     override val finishedStrokes: List<FinishedStrokeGeometry>
         get() = store.all
+
+    /** Converts the finished strokes to [StrokeData] for saving (kept points). */
+    override fun snapshotPage(): List<StrokeData> = store.all.map { s ->
+        StrokeData(
+            color = s.color,
+            width = s.width,
+            points = s.points.map { StrokePoint(it.x, it.y) }
+        )
+    }
+
+    /**
+     * Rebuilds finished strokes from [strokes] ([Path], bounds, points) with
+     * [pointCountRaw] = kept count, without adding history entries. Marks the
+     * page as saved.
+     */
+    override fun loadPage(strokes: List<StrokeData>) {
+        val geometry = strokes.map { s ->
+            val pts = s.points.map { PointF(it.x, it.y) }
+            val path = Path().apply {
+                if (pts.isEmpty()) return@apply
+                moveTo(pts[0].x, pts[0].y)
+                for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
+            }
+            val bounds = if (pts.isEmpty()) RectF(0f, 0f, 0f, 0f) else strokeBounds(pts, s.width)
+            FinishedStrokeGeometry(path, s.color, s.width, bounds, pts, pts.size, pts.size)
+        }
+        store.replaceWith(geometry)
+    }
 
     override val inProgressPath: Path
         get() = livePath

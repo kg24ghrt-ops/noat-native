@@ -85,6 +85,10 @@ class PageView @JvmOverloads constructor(
 
         refreshToolbar()
 
+        // Load the saved page before the first draw so there is no visible
+        // flash of an empty page.
+        loadPage()
+
         // Edge-to-edge: the window draws under the system bars; we read insets
         // deliberately and keep the page content rect inset-free.
         WindowCompat.setDecorFitsSystemWindows((context as Activity).window, false)
@@ -178,6 +182,33 @@ class PageView @JvmOverloads constructor(
         if (strokes.isEmpty()) return
         invalidateStrokeBounds(strokes.toList()) { left, top, right, bottom ->
             canvas.invalidate(left, top, right, bottom)
+        }
+    }
+
+    /** Loads the saved page into the renderer without adding history entries. */
+    fun loadPage() {
+        val start = SystemClock.uptimeMillis()
+        val loaded = PageStorage.load(context)
+        val loadMs = SystemClock.uptimeMillis() - start
+        loaded?.let { bytes ->
+            val fileBytes = bytes.size.toLong()
+            PageFile.decode(bytes)?.let { renderer.loadPage(it) }
+            results.onLoad(loadMs, fileBytes)
+        } ?: results.onLoad(loadMs, -1L)
+    }
+
+    /** Saves the page only when something changed since the last save. */
+    fun savePageIfDirty() {
+        if (!renderer.isDirty) return
+        val start = SystemClock.uptimeMillis()
+        val bytes = PageFile.encode(renderer.snapshotPage())
+        val saveMs = SystemClock.uptimeMillis() - start
+        val saved = PageStorage.save(context, bytes)
+        if (saved) {
+            renderer.markSaved()
+            results.onSave(saveMs, bytes.size.toLong())
+        } else {
+            results.onSave(saveMs, -1)
         }
     }
 

@@ -70,6 +70,22 @@ interface StrokeRenderer {
     /** True when [redo] would restore a batch of strokes. */
     val canRedo: Boolean
 
+    /** True when the stroke list has changed since the last save. */
+    val isDirty: Boolean
+
+    /** Marks the page as saved (no pending changes since the last save). */
+    fun markSaved()
+
+    /** Converts the finished strokes to [StrokeData] for saving (kept points). */
+    fun snapshotPage(): List<StrokeData>
+
+    /**
+     * Rebuilds finished strokes from [strokes] ([Path], bounds, points) with
+     * [pointCountRaw] = kept count, without adding history entries. Marks the
+     * page as saved.
+     */
+    fun loadPage(strokes: List<StrokeData>)
+
     /**
      * Reverses the most recent change: restores an erased batch (one undoable
      * unit, in original order) or removes the last finished stroke and pushes

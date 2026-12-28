@@ -11,14 +11,38 @@ import android.widget.Toast
  *
  * The payload is [FrameStats.toJsonFields()] followed by the per-page fields the
  * frame stats do not cover: input delay, stroke count, raw/kept point totals,
- * and PSS. No key is emitted twice and the object is wrapped in braces exactly
- * once, so the result is always valid JSON.
+ * PSS, and the save/load timings and file size. No key is emitted twice and the
+ * object is wrapped in braces exactly once, so the result is always valid JSON.
  */
 class ResultsCopier(
     private val context: Context,
     private val tracker: FrameStatsTracker,
     private val renderer: StrokeRenderer
 ) {
+    /** Milliseconds the last save took, or -1 when nothing has been saved yet. */
+    var lastSaveMs: Long = -1
+        private set
+
+    /** Milliseconds the last load took, or -1 when nothing has been loaded yet. */
+    var lastLoadMs: Long = -1
+        private set
+
+    /** Bytes of the last saved or loaded page file, or -1 when none yet. */
+    var lastFileBytes: Long = -1
+        private set
+
+    /** Records a completed save so [copy] can report it. */
+    fun onSave(saveMs: Long, fileBytes: Long) {
+        lastSaveMs = saveMs
+        lastFileBytes = fileBytes
+    }
+
+    /** Records a completed load so [copy] can report it. */
+    fun onLoad(loadMs: Long, fileBytes: Long) {
+        lastLoadMs = loadMs
+        lastFileBytes = fileBytes
+    }
+
     fun copy() {
         val m = tracker.snapshot()
         val memoryInfo = Debug.MemoryInfo()
@@ -29,7 +53,10 @@ class ResultsCopier(
             renderer.finishedStrokes.size,
             renderer.pointCountRaw,
             renderer.pointCountKept,
-            memoryInfo.totalPss.toLong()
+            memoryInfo.totalPss.toLong(),
+            lastSaveMs,
+            lastLoadMs,
+            lastFileBytes
         )
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("noat_metrics", json))
@@ -48,7 +75,10 @@ class ResultsCopier(
             strokeCount: Int,
             pointCountRaw: Int,
             pointCountKept: Int,
-            pssKb: Long
+            pssKb: Long,
+            saveMs: Long,
+            loadMs: Long,
+            fileBytes: Long
         ): String =
             buildString {
                 append('{')
@@ -58,7 +88,10 @@ class ResultsCopier(
                 append("\"strokeCount\":").append(strokeCount).append(',')
                 append("\"pointCountRaw\":").append(pointCountRaw).append(',')
                 append("\"pointCountKept\":").append(pointCountKept).append(',')
-                append("\"pssKb\":").append(pssKb)
+                append("\"pssKb\":").append(pssKb).append(',')
+                append("\"saveMs\":").append(saveMs).append(',')
+                append("\"loadMs\":").append(loadMs).append(',')
+                append("\"fileBytes\":").append(fileBytes)
                 append('}')
             }
     }

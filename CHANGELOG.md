@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.4.0 (2026-12-28) — Save and load one page (Milestone 3)
+
+### Added
+- `docs/FORMAT.md`: the `.noat` page file spec — little-endian magic "NOAT", version u16 (= 1), stroke count u32, then per stroke color i32, width f32, point count u32, and `(x, y)` f32 point pairs. Limits: strokeCount <= 100_000 and pointCount <= 1_000_000 per stroke; readers reject anything larger and never throw.
+- `PageFile`: pure Kotlin `encode(strokes)` / `decode(bytes)` for the page format (no Android types). decode returns null for bad magic, unknown version, truncation, oversized counts, or non-finite floats.
+- `PageStorage`: atomic save/load of `filesDir/page.noat` via a temp file in the same directory then rename; missing or unreadable file means null.
+- `StrokeStore`: a dirty flag (`isDirty`, `markDirty`, `markSaved`) plus `snapshot()` and `replaceWith()` (loads strokes without history, marks saved). `add`, `erase`, and `clear` mark dirty so an emptied page is saved.
+- `CanvasStrokeRenderer` / `StrokeRenderer`: expose `isDirty` and `markSaved()`, plus `snapshotPage()` (finished strokes → `StrokeData`) and `loadPage()` (rebuild Path, bounds, points with pointCountRaw = kept count).
+- `PageView`: loads the saved page before the first draw (no empty-page flash) and saves on `Activity.onStop` only when dirty; Clear marks the page dirty.
+- `MainActivity`: loads the page on `onStart` and saves on `onStop`.
+- `ResultsCopier`: `saveMs`, `loadMs`, and `fileBytes` added to the Copy results JSON.
+
+### Changed
+- Version bump 1.3.1 -> 1.4.0 (`versionCode` default 7 -> 8)
+
 ## 1.3.1 (2026-12-27) — Eraser follow-up (PR #6)
 
 ### Added
