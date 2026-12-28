@@ -10,12 +10,6 @@ import kotlin.math.min
 /**
  * Geometry of a finished stroke, implementation-agnostic.
  *
- * The [path] is retained, built once at commit time, and never rebuilt or
- * copied during drawing. Nothing is baked into a bitmap.
- */
-/**
- * Geometry of a finished stroke, implementation-agnostic.
- *
  * Drawing uses the [drawChunks] paths only; the eraser uses [points]. The
  * retained [path] field was removed because nothing reads it.
  *

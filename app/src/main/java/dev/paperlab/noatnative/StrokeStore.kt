@@ -36,8 +36,10 @@ class StrokeStore {
 
     /** Monotonically increasing revision, incremented on every mutation
      *  ([add], [erase], [undo], [redo], [clear]). Loading via [replaceWith]
-     *  does not bump it; it resets [savedRevision] instead. */
-    internal var revision = 0L
+     *  does not bump it; it resets [savedRevision] instead. Publicly readable,
+     *  privately settable -- bump it through [markDirty]. */
+    var revision: Long = 0L
+        private set
 
     /** The revision of the last successful save (or load). [isDirty] is
      *  `revision != savedRevision`. A completed save may only move it forward

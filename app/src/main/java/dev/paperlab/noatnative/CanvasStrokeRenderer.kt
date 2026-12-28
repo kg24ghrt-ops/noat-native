@@ -268,19 +268,9 @@ class CanvasStrokeRenderer : StrokeRenderer {
 
     /** Bounding rect of [points], expanded by half the stroke width. */
     private fun strokeBounds(points: List<PointF>, width: Float): RectF {
-        var minX = points[0].x
-        var maxX = points[0].x
-        var minY = points[0].y
-        var maxY = points[0].y
-        for (i in 1 until points.size) {
-            val p = points[i]
-            minX = min(minX, p.x)
-            maxX = max(maxX, p.x)
-            minY = min(minY, p.y)
-            maxY = max(maxY, p.y)
-        }
-        val half = width / 2f
-        return RectF(minX - half, minY - half, maxX + half, maxY + half)
+        val pure = dev.paperlab.noatnative.strokeBounds(points, width, { it.x }, { it.y })
+            ?: return RectF(0f, 0f, 0f, 0f)
+        return RectF(pure.minX, pure.minY, pure.maxX, pure.maxY)
     }
 
     /** True when [clip] (a [Rect]) and [bounds] (a [RectF]) overlap. No allocation. */

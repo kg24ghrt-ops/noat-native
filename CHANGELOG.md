@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.5.2 (2026-12-28) — Pure bounds helper and test cleanup
+
+### Changed
+- `Bounds.kt`: new pure `strokeBounds(points, width, x, y)` returns plain
+  `StrokeBounds` (no RectF/PointF), generic over the point type like
+  `chunk()`. `CanvasStrokeRenderer.strokeBounds` and `buildDrawChunks` call
+  it and wrap the result in `RectF`.
+- `CanvasStrokeRendererTest`: replaced two vacuous hand-written-number tests
+  with tests of `strokeBounds` (width-dependent expansion, one-point stroke,
+  horizontal line, empty input); deleted the duplicate chunk test.
+- `StrokeRenderer`: removed the orphaned duplicate KDoc block above
+  `FinishedStrokeGeometry`.
+- `StrokeStore.revision`: now `var revision: Long = 0L; private set`; bump it
+  through `markDirty()`.
+- Version bump 1.5.1 -> 1.5.2 (`versionCode` default 12 -> 13)
+
 ## 1.5.1 (2026-12-28) — Save correctness fixes and a documented limit
 
 ### Fixed
