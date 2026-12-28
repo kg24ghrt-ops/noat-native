@@ -74,5 +74,11 @@ this PR.
 
 - M1 — page+ink+measurement: done (PR #2).
 - M2 — undo/redo/eraser: done (PR #6).
-- M3 — save/load: this PR (`.noat` file format, PageFile, PageStorage, dirty-flag save on `onStop`, load before first draw; Clear marks dirty; Copy results gains saveMs/loadMs/fileBytes).
+- M3 — save/load: done (this PR). `.noat` file format (docs/FORMAT.md), PageFile (pure Kotlin encode/decode, never throws), PageStorage (atomic temp-file + rename with fsync), dirty-flag save on `onStop`, load before first draw (no empty-page flash), Clear marks dirty; Copy results gains saveMs/loadMs/fileBytes; debounced autosave 3s after last change; corrupt page.noat renamed to page.noat.bad; undo/redo mark dirty; load once in PageView.init (not on onStart).
 - Rust: only later if a measured need appears (rule 6). No Rust in this PR.
+
+## Invariants
+
+- Every change to the stroke list (add, erase, undo, redo, clear) marks the page dirty.
+- The saved page is loaded exactly once per process, before the first draw. Returning from the background never reloads from disk and never resets undo/redo history.
+- Every input path (down, move, up, cancel) is handled for every tool, including cancel and taps without moves.
