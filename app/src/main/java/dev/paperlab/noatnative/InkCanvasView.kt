@@ -36,7 +36,8 @@ class InkCanvasView @JvmOverloads constructor(
     private val onLivePathChanged: () -> Unit = {}
 ) : View(context, attrs, defStyleAttr) {
 
-    private val bgPaint = Paint().apply { color = 0xFFF5F5F0.toInt() }
+    /** Renders the notebook-paper background (cream fill, blue ruling, red margin). */
+    private val paperRenderer = PaperRenderer(resources.displayMetrics.density)
     /** Semi-transparent background behind the measurement text so ink does not run through it. */
     private val metricsBgPaint = Paint().apply { color = 0xA6FFFFFF.toInt() }
     private val metricsPaint = Paint().apply {
@@ -219,7 +220,7 @@ class InkCanvasView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawPaint(bgPaint)
+        paperRenderer.draw(canvas, width, height)
         renderer?.drawFinished(canvas)
         val m = metrics ?: return
         val text = buildString {

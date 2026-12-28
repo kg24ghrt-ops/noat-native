@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.6.0 (2026-12-28) — Notebook paper background (B5 ruled lines)
+
+### Added
+- `PaperRenderer`: procedural notebook-paper background — warm cream fill,
+  light-blue horizontal ruling with B5-style (7 mm) line spacing scaled by
+  screen density, and a red vertical margin line. No bitmap assets; draws in
+  the page's local coordinate space alongside the ink (rule 1).
+- `InkCanvasView`: draws the paper background via `PaperRenderer` instead of
+  a solid fill; the paper is retained in the view's display list between
+  invalidations so only the live-stroke view is redrawn during touch.
+- Page background color updated to match the paper so edge-to-edge inset
+  areas (status bar, navigation bar) continue the paper look.
+
+### Changed
+- `colors.xml`: `off_white` is now `#F8F1E6` (paper cream).
+- `PageView`: edge-to-edge background set to the paper color.
+- Version bump 1.5.2 -> 1.6.0 (`versionCode` default 13 -> 14)
+
 ## 1.5.2 (2026-12-28) — Pure bounds helper and test cleanup
 
 ### Changed

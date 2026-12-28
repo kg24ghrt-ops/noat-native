@@ -91,7 +91,7 @@ class PageView @JvmOverloads constructor(
     private lateinit var redoButton: MaterialButton
 
     init {
-        setBackgroundColor(0xFFF5F5F0.toInt()) // off-white, edge-to-edge
+        setBackgroundColor(0xFFF8F1E6.toInt()) // paper color, edge-to-edge
 
         val match = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         canvas.layoutParams = match

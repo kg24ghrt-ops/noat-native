@@ -6,15 +6,16 @@ plugins {
 android {
     namespace = "dev.paperlab.noatnative"
     compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "dev.paperlab.noatnative"
         minSdk = 24
         targetSdk = 36
 
-        val buildNumber = (project.findProperty("buildNumber") as? String)?.toInt() ?: 13
+        val buildNumber = (project.findProperty("buildNumber") as? String)?.toInt() ?: 14
         versionCode = buildNumber
-        versionName = "1.5.2"
+        versionName = "1.6.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
