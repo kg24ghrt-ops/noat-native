@@ -147,6 +147,7 @@ class PageView @JvmOverloads constructor(
                 renderer.clear()
                 liveView.clearLiveStroke()
                 tracker.reset()
+                lastMetricsUiMs = 0L // refresh the metrics overlay on the next frame callback
                 canvas.setMetrics(
                     FrameStats.EMPTY,
                     0L,

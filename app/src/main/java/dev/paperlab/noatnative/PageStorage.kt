@@ -19,7 +19,11 @@ object PageStorage {
     fun load(context: Context): ByteArray? {
         val file = File(context.filesDir, FILE_NAME)
         return if (file.exists() && file.length() > 0) {
-            file.readBytes().takeIf { it.isNotEmpty() }
+            try {
+                file.readBytes().takeIf { it.isNotEmpty() }
+            } catch (_: Exception) {
+                null
+            }
         } else null
     }
 
@@ -36,7 +40,6 @@ object PageStorage {
             out = FileOutputStream(temp)
             out.use { it.write(bytes) }
             temp.renameTo(target)
-            true
         } catch (_: Exception) {
             false
         } finally {
