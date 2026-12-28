@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.4.1 (2026-12-28) — Save/load fixes
+
+### Fixed
+- `PageStorage.save`: fsync the temp file before rename, and return the real
+  `renameTo()` result so a failed rename is reported as save failure instead
+  of silently clearing the dirty flag.
+- `PageStorage.load`: catch `readBytes()` exceptions and return null,
+  restoring the documented null-on-unreadable contract and removing a startup
+  crash path.
+- `PageFile.decode`: reject files whose size is smaller than
+  `HEADER_SIZE + strokeCount * STROKE_HEADER_SIZE` before allocating the
+  stroke list.
+- `PageView`: when a page.noat exists but fails to decode, rename it to
+  page.noat.bad (replacing any older .bad) and start with an empty page;
+  never crash on an invalid saved page.
+- `PageView`: debounced autosave 3 seconds after the last finished stroke,
+  erase, undo, redo or clear (main-thread Handler, cancel-and-repost,
+  cancelled in onStop after the final save).
+- `StrokeStore`: `undo()` and `redo()` mark the page dirty when they change
+  the stroke list; no-op undo/redo does not.
+- `MainActivity`: the page is loaded once in `PageView.init` before the first
+  draw; `onStart` no longer reloads (which would discard undo/redo history);
+  `onStop` cancels autosave after saving.
+- `PageView.Clear`: reset `lastMetricsUiMs` so the metrics overlay refreshes
+  immediately instead of showing stale values for up to ~1 second.
+
 ## 1.4.0 (2026-12-28) — Save and load one page (Milestone 3)
 
 ### Added

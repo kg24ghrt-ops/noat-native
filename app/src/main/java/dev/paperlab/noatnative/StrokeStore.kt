@@ -125,6 +125,7 @@ class StrokeStore {
             }
         }
         redoStack.add(action)
+        markDirty()
         return changed
     }
 
@@ -153,6 +154,7 @@ class StrokeStore {
             }
         }
         undoStack.add(action)
+        if (changed.isNotEmpty()) markDirty()
         return changed
     }
 
@@ -163,9 +165,6 @@ class StrokeStore {
         redoStack.clear()
         markDirty()
     }
-
-    /** Returns a snapshot of the current strokes (for saving). */
-    fun snapshot(): List<FinishedStrokeGeometry> = strokes.toList()
 
     /**
      * Replaces all strokes with [strokes], without adding history entries.

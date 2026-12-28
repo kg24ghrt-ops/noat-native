@@ -49,6 +49,23 @@ class PageView @JvmOverloads constructor(
 
     private val liveView = LiveStrokeView(context)
 
+    /** Debounced autosave: saves 3s after the last change, on the main thread. */
+    private val autosaveHandler = Handler(Looper.getMainLooper())
+    private val autosaveRunnable = Runnable {
+        savePageIfDirty()
+    }
+
+    /** Schedules (or reschedules) a debounced autosave 3 seconds from now. */
+    private fun scheduleAutosave() {
+        autosaveHandler.removeCallbacks(autosaveRunnable)
+        autosaveHandler.postDelayed(autosaveRunnable, 3000)
+    }
+
+    /** Cancels any pending debounced autosave. */
+    fun cancelAutosave() {
+        autosaveHandler.removeCallbacks(autosaveRunnable)
+    }
+
     private val canvas = InkCanvasView(context) {
         // Live path is appended incrementally by the renderer; draw it here.
         liveView.setLivePath(renderer.inProgressPath)
@@ -76,7 +93,10 @@ class PageView @JvmOverloads constructor(
         addView(canvas)
         addView(liveView)      // drawn on top of canvas
 
-        canvas.onHistoryChanged = { refreshToolbar() }
+        canvas.onHistoryChanged = {
+            refreshToolbar()
+            scheduleAutosave()
+        }
 
         val toolbar = buildToolbar()
         val toolbarHeight = toolbar.layoutParams.height
@@ -119,6 +139,7 @@ class PageView @JvmOverloads constructor(
                 if (changed.isNotEmpty()) {
                     invalidateChanged(*changed.toTypedArray())
                     refreshToolbar()
+                    scheduleAutosave()
                 }
             }
         }
@@ -129,6 +150,7 @@ class PageView @JvmOverloads constructor(
                 if (restored.isNotEmpty()) {
                     invalidateChanged(*restored.toTypedArray())
                     refreshToolbar()
+                    scheduleAutosave()
                 }
             }
         }
@@ -154,6 +176,7 @@ class PageView @JvmOverloads constructor(
                     0
                 )
                 refreshToolbar()
+                scheduleAutosave()
             }
         }
         val copy = MaterialButton(context).apply {
@@ -194,6 +217,11 @@ class PageView @JvmOverloads constructor(
         loaded?.let { bytes ->
             val fileBytes = bytes.size.toLong()
             PageFile.decode(bytes)?.let { renderer.loadPage(it) }
+                ?: run {
+                    // The saved page is invalid: quarantine it so it can't be
+                    // overwritten on next save, and start with an empty page.
+                    PageStorage.quarantineInvalid(context)
+                }
             results.onLoad(loadMs, fileBytes)
         } ?: results.onLoad(loadMs, -1L)
     }

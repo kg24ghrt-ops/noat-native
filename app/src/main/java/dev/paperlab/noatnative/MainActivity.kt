@@ -21,11 +21,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        page.loadPage()
+        // The page is loaded once in PageView.init, before the first draw.
+        // Returning from the background must NOT reload from disk: that would
+        // discard the undo/redo history and reset the page to the last saved
+        // state, losing any unsaved work.
     }
 
     override fun onStop() {
         page.savePageIfDirty()
+        page.cancelAutosave()
         super.onStop()
     }
 }

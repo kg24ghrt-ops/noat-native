@@ -86,6 +86,9 @@ object PageFile {
         if (readUInt16(bytes, 4) != VERSION) return null
         val strokeCount = readUInt32(bytes, 6)
         if (strokeCount > MAX_STROKE_COUNT) return null
+        // Pre-allocation guard: reject files that claim more strokes than the
+        // remaining bytes can hold, before allocating the stroke list.
+        if (bytes.size.toLong() < HEADER_SIZE + strokeCount.toLong() * STROKE_HEADER_SIZE) return null
         val strokes = MutableList(strokeCount.toInt()) { StrokeData(0, 0f, emptyList()) }
         var p = HEADER_SIZE
         for (i in strokes.indices) {

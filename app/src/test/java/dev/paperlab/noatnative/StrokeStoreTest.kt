@@ -345,4 +345,47 @@ public class StrokeStoreTest {
         val undone = store.undo()
         assertEquals(listOf(5), undone.map { it.pointCountRaw })
     }
+
+    @Test
+    public fun undoMarksDirty() {
+        val store = StrokeStore()
+        store.add(stroke(1))
+        store.markSaved()
+        assertFalse(store.isDirty)
+
+        store.undo()
+        assertTrue(store.isDirty)
+    }
+
+    @Test
+    public fun redoMarksDirty() {
+        val store = StrokeStore()
+        store.add(stroke(1))
+        store.undo()
+        store.markSaved()
+        assertFalse(store.isDirty)
+
+        store.redo()
+        assertTrue(store.isDirty)
+    }
+
+    @Test
+    public fun undoWithNothingToUndoDoesNotMarkDirty() {
+        val store = StrokeStore()
+        store.markSaved()
+        assertFalse(store.isDirty)
+
+        store.undo()
+        assertFalse(store.isDirty)
+    }
+
+    @Test
+    public fun redoWithNothingToRedoDoesNotMarkDirty() {
+        val store = StrokeStore()
+        store.markSaved()
+        assertFalse(store.isDirty)
+
+        store.redo()
+        assertFalse(store.isDirty)
+    }
 }
