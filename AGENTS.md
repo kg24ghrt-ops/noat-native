@@ -81,4 +81,9 @@ this PR.
 
 - Every change to the stroke list (add, erase, undo, redo, clear) marks the page dirty.
 - The saved page is loaded exactly once per process, before the first draw. Returning from the background never reloads from disk and never resets undo/redo history.
+- Saves never block the UI thread. A completed save may only mark the page clean for the revision it captured.
 - Every input path (down, move, up, cancel) is handled for every tool, including cancel and taps without moves.
+
+## Known limit
+
+Pages with very many long, overlapping strokes (dense full-page scribbling) can miss the 120 Hz frame budget of the target phone and run at an effective 60 fps. Measured with dumpsys gfxinfo: the cost is render-side path replay ('Slow issue draw commands', GPU median about 7 ms), not app code. Accepted, and not noticeable in normal use. Do NOT add bitmap caches, custom GPU rendering or Rust to address it. Cheap levers if it is ever needed: a 60 Hz refresh-rate hint (window.attributes.preferredRefreshRate), a higher simplification tolerance with quadTo smoothing, bevel joins, a smaller chunk extent.

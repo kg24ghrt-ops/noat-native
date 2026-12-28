@@ -23,6 +23,10 @@ package dev.paperlab.noatnative
  *
  * The page's stroke list ([all]) is the only source of truth; there are no
  * separate bitmap caches or shadow lists.
+ *
+ * Every mutation bumps [revision]. [isDirty] is `revision != savedRevision`.
+ * [replaceWith] (load) does not bump [revision]; it resets [savedRevision]
+ * so a loaded page is considered clean.
  */
 class StrokeStore {
     private val strokes = mutableListOf<FinishedStrokeGeometry>()
@@ -30,21 +34,38 @@ class StrokeStore {
     private val undoStack = mutableListOf<HistoryAction>()
     private val redoStack = mutableListOf<HistoryAction>()
 
-    /** True when the stroke list has changed since the last save. */
-    private var dirty = false
+    /** Monotonically increasing revision, incremented on every mutation
+     *  ([add], [erase], [undo], [redo], [clear]). Loading via [replaceWith]
+     *  does not bump it; it resets [savedRevision] instead. */
+    internal var revision = 0L
+
+    /** The revision of the last successful save (or load). [isDirty] is
+     *  `revision != savedRevision`. A completed save may only move it forward
+     *  (to the revision of the snapshot it wrote), never backwards. */
+    private var savedRevision = 0L
 
     /** True when the stroke list has changed since the last save. */
     val isDirty: Boolean
-        get() = dirty
+        get() = revision != savedRevision
 
-    /** Marks the page as changed (needs saving). */
+    /** Bumps the revision: the page now differs from what was last saved. */
     fun markDirty() {
-        dirty = true
+        revision++
     }
 
-    /** Marks the page as saved (no pending changes). */
+    /** Marks the page as saved at the current revision (no pending changes). */
     fun markSaved() {
-        dirty = false
+        savedRevision = revision
+    }
+
+    /**
+     * Marks the page as saved at [capturedRevision], but only if that revision
+     * is not older than the last saved one. A late completion of an older save
+     * can never move [savedRevision] backwards, so an edit made while a save
+     * was in flight leaves the page dirty. A failed write must not call this.
+     */
+    fun markSavedIfRevision(capturedRevision: Long) {
+        savedRevision = maxOf(savedRevision, capturedRevision)
     }
 
     /** One change to the stroke history. */
@@ -168,7 +189,9 @@ class StrokeStore {
 
     /**
      * Replaces all strokes with [strokes], without adding history entries.
-     * Used when loading a saved page. Marks the page as saved.
+     * Used when loading a saved page. Marks the page as saved: sets
+     * [savedRevision] = [revision] so [isDirty] is false. Does not bump
+     * [revision].
      */
     fun replaceWith(strokes: List<FinishedStrokeGeometry>) {
         this.strokes.clear()

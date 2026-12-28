@@ -50,16 +50,16 @@ class PageView @JvmOverloads constructor(
 
     private val liveView = LiveStrokeView(context)
 
-    /** Debounced autosave: saves 3s after the last change, on the main thread. */
+    /** Debounced autosave: saves AUTOSAVE_DELAY_MS after the last change, on the main thread. */
     private val autosaveHandler = Handler(Looper.getMainLooper())
     private val autosaveRunnable = Runnable {
         savePageIfDirty()
     }
 
-    /** Schedules (or reschedules) a debounced autosave 3 seconds from now. */
+    /** Schedules (or reschedules) a debounced autosave AUTOSAVE_DELAY_MS from now. */
     private fun scheduleAutosave() {
         autosaveHandler.removeCallbacks(autosaveRunnable)
-        autosaveHandler.postDelayed(autosaveRunnable, 3000)
+        autosaveHandler.postDelayed(autosaveRunnable, AUTOSAVE_DELAY_MS)
     }
 
     /** Cancels any pending debounced autosave. */
@@ -245,10 +245,12 @@ class PageView @JvmOverloads constructor(
     fun savePageIfDirty() {
         if (!renderer.isDirty) return
         // Snapshot on the main thread where the stroke list is not concurrently
-        // modified (all mutations happen on the UI thread), then do the
-        // blocking encode + fsync + rename on a background thread so autosave
-        // (and onStop) never jank the UI or risk an ANR.
+        // modified (all mutations happen on the UI thread), capturing the
+        // revision at snapshot time, then do the blocking encode + fsync +
+        // rename on a background thread so autosave (and onStop) never jank
+        // the UI or risk an ANR.
         val strokes = renderer.snapshotPage()
+        val capturedRevision = renderer.revision
         saveExecutor.execute {
             val start = SystemClock.uptimeMillis()
             val encodeStart = SystemClock.uptimeMillis()
@@ -260,9 +262,14 @@ class PageView @JvmOverloads constructor(
             val saveMs = SystemClock.uptimeMillis() - start
             mainHandler.post {
                 if (saved) {
-                    renderer.markSaved()
+                    // Only mark clean for the revision this snapshot captured;
+                    // a late completion of an older save never moves savedRevision
+                    // backwards, so an edit made while a save was in flight
+                    // leaves the page dirty.
+                    renderer.markSavedIfRevision(capturedRevision)
                     results.onSave(saveMs, encodeMs, writeMs, bytes.size.toLong())
                 } else {
+                    // A failed write never marks the page clean.
                     results.onSave(saveMs, encodeMs, writeMs, -1)
                 }
             }
@@ -295,3 +302,11 @@ class PageView @JvmOverloads constructor(
         window.addOnFrameMetricsAvailableListener(listener, Handler(Looper.getMainLooper()))
     }
 }
+
+/**
+ * How long after the last change the debounced autosave fires (3 s). It
+ * bounds how much work can be lost if the process is killed right after
+ * backgrounding: at most the edits made in the last AUTOSAVE_DELAY_MS,
+ * because onStop saves immediately anyway.
+ */
+const val AUTOSAVE_DELAY_MS: Long = 3000

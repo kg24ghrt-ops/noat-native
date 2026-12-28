@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.5.1 (2026-12-28) — Save correctness fixes and a documented limit
+
+### Fixed
+- `StrokeStore`: dirty tracking is now revision-based. Every mutation
+  (`add`, `erase`, `undo`, `redo`, `clear`) bumps a `Long` revision, and
+  `isDirty` is `revision != savedRevision`. `replaceWith` (load) resets
+  `savedRevision` so a loaded page is clean without bumping the revision.
+- `PageView.savePageIfDirty`: captures the revision at snapshot time (main
+  thread) and, on a successful background write, marks the page clean only
+  for that captured revision via `markSavedIfRevision`. A late completion of
+  an older save can never move `savedRevision` backwards, an edit made while
+  a save is in flight keeps the page dirty, and a failed write never marks
+  the page clean. The single-thread save executor still runs writes in order.
+- `PageView.onStop`: hands the snapshot to the save executor immediately
+  without waiting, and cancels the pending autosave timer — slow storage
+  never blocks the UI thread.
+- `PageView`: the debounced autosave delay is a single constant
+  `AUTOSAVE_DELAY_MS = 3000`, bounding how much work can be lost if the
+  process is killed right after backgrounding.
+- `CanvasStrokeRenderer.buildDrawChunks` now takes the stroke's own width
+  (not the renderer's current pen width) to expand chunk bounds, so a loaded
+  stroke whose width differs from the pen width still gets correctly
+  expanded chunks.
+- Removed the unused `FinishedStrokeGeometry.path` field (drawing uses the
+  chunk paths only; the eraser uses the simplified points).
+
+### Changed
+- `StrokeRenderer` exposes `revision` and `markSavedIfRevision(Long)`.
+- Version bump 1.5.0 -> 1.5.1 (`versionCode` default 11 -> 12)
+
 ## 1.5.0 (2026-12-28) — Chunked stroke drawing
 
 ### Added

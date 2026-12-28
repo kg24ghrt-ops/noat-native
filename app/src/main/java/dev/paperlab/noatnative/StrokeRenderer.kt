@@ -13,8 +13,19 @@ import kotlin.math.min
  * The [path] is retained, built once at commit time, and never rebuilt or
  * copied during drawing. Nothing is baked into a bitmap.
  */
-data class FinishedStrokeGeometry(
-    val path: Path,
+/**
+ * Geometry of a finished stroke, implementation-agnostic.
+ *
+ * Drawing uses the [drawChunks] paths only; the eraser uses [points]. The
+ * retained [path] field was removed because nothing reads it.
+ *
+ * Equality is identity-based: a finished stroke is a unique retained object,
+ * so [erase][StrokeRenderer.eraseAt], [remove][StrokeStore.erase] and
+ * [indexOf][StrokeStore.erase] work by object identity. This is deliberately
+ * NOT a data class: the generated [equals] would compare [bounds] (a [RectF]),
+ * which the JVM unit-test stub does not mock.
+ */
+class FinishedStrokeGeometry(
     val color: Int,
     val width: Float,
     /**
@@ -85,8 +96,19 @@ interface StrokeRenderer {
     /** True when the stroke list has changed since the last save. */
     val isDirty: Boolean
 
+    /** The current save revision; increments on every mutation. */
+    val revision: Long
+
     /** Marks the page as saved (no pending changes since the last save). */
     fun markSaved()
+
+    /**
+     * Marks the page as saved at [capturedRevision], but only if that revision
+     * is not older than the last saved one. A late completion of an older save
+     * can never move savedRevision backwards, so an edit made while a save was
+     * in flight leaves the page dirty. A failed write must not call this.
+     */
+    fun markSavedIfRevision(capturedRevision: Long)
 
     /** Converts the finished strokes to [StrokeData] for saving (kept points). */
     fun snapshotPage(): List<StrokeData>

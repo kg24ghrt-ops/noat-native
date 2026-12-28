@@ -139,8 +139,15 @@ class CanvasStrokeRenderer : StrokeRenderer {
     override val isDirty: Boolean
         get() = store.isDirty
 
+    override val revision: Long
+        get() = store.revision
+
     override fun markSaved() {
         store.markSaved()
+    }
+
+    override fun markSavedIfRevision(capturedRevision: Long) {
+        store.markSavedIfRevision(capturedRevision)
     }
 
     override fun eraseAt(x: Float, y: Float, radius: Float): List<FinishedStrokeGeometry> {
@@ -294,16 +301,21 @@ class CanvasStrokeRenderer : StrokeRenderer {
             }
         }
 
-    /** Splits [pts] into [DrawChunk]s whose bounds stay within [DEFAULT_MAX_EXTENT]. */
-    private fun buildDrawChunks(pts: List<PointF>): List<DrawChunk> =
+    /** Splits [pts] into [DrawChunk]s whose bounds stay within [DEFAULT_MAX_EXTENT].
+     *  Each chunk's bounds are expanded by [strokeWidth] — the stroke's own
+     *  width, not the renderer's current pen width — so a loaded stroke whose
+     *  width differs from the pen width still gets correctly expanded chunks. */
+    private fun buildDrawChunks(pts: List<PointF>, strokeWidth: Float): List<DrawChunk> =
         chunk(pts, DEFAULT_MAX_EXTENT, { it.x }, { it.y }, { x, y -> PointF(x, y) }).map { cpts ->
-            DrawChunk(buildPath(cpts), strokeBounds(cpts, width))
+            DrawChunk(buildPath(cpts), strokeBounds(cpts, strokeWidth))
         }
 
     /**
-     * Builds one [FinishedStrokeGeometry] from [pts]: path, expanded bounds,
-     * and drawing chunks. [pointCountRaw] / [pointCountKept] are passed in
-     * because they differ (raw = input count, kept = simplified count).
+     * Builds one [FinishedStrokeGeometry] from [pts]: bounds and drawing
+     * chunks. The stroke's own [width] is used to expand the chunk bounds so
+     * a loaded stroke whose width differs from the pen width still gets
+     * correctly expanded chunk bounds. [pointCountRaw] / [pointCountKept]
+     * are passed in because they differ (raw = input count, kept = simplified count).
      */
     private fun finishedGeometry(
         pts: List<PointF>,
@@ -314,14 +326,13 @@ class CanvasStrokeRenderer : StrokeRenderer {
     ): FinishedStrokeGeometry {
         val bounds = if (pts.isEmpty()) RectF(0f, 0f, 0f, 0f) else strokeBounds(pts, width)
         return FinishedStrokeGeometry(
-            buildPath(pts),
             color,
             width,
             bounds,
             pts,
             pointCountRaw,
             pointCountKept,
-            buildDrawChunks(pts)
+            buildDrawChunks(pts, width)
         )
     }
 }

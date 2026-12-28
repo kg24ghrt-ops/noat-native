@@ -1,6 +1,5 @@
 package dev.paperlab.noatnative
 
-import android.graphics.Path
 import android.graphics.RectF
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,8 +14,7 @@ public class StrokeStoreTest {
         // on the JVM unit-test classpath and read back as defaults), so pass
         // dummy retained geometry and identify strokes by pointCountRaw.
         return FinishedStrokeGeometry(
-            Path(), 0xFF000000.toInt(), 2f,
-            RectF(), emptyList(), pointCountRaw, pointCountRaw
+            0xFF000000.toInt(), 2f, RectF(), emptyList(), pointCountRaw, pointCountRaw
         )
     }
 
