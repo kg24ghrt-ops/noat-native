@@ -11,8 +11,8 @@ import kotlin.math.roundToInt
 
 /**
  * Draws a notebook-paper background behind the ink: a warm cream fill,
- * light-blue horizontal ruling with B5-style line spacing derived from
- * ydpi, and a red vertical margin line.
+ * saturated blue horizontal ruling pre-blended over the paper, and a red
+ * vertical margin line.
  *
  * The paper is procedural — no bitmap assets — and draws directly onto the
  * ink canvas in the page's local coordinate space, so it shares the one
@@ -21,19 +21,35 @@ import kotlin.math.roundToInt
  * the live-stroke view is redrawn during touch.
  *
  * [metrics] supplies the display metrics (ydpi drives the ruling spacing,
- * density drives the margin width). [paperColor] is the single paper
- * color constant, defined in [R.color.paper_color] and read from resources
- * by the callers.
+ * density drives line thickness and margin position). [paperColor] is the
+ * single paper color constant, defined in [R.color.paper_color] and read
+ * from resources by the callers.
+ *
+ * [contentTopPx] (passed to [draw]) is the bottom edge of the toolbar,
+ * including the top window inset. Ruling lines and the margin line are only
+ * drawn below it; the cream fill still covers the whole canvas. Line indices
+ * still count from the top of the page so ruling spacing is unchanged.
  */
 class PaperRenderer(
     private val metrics: DisplayMetrics,
     private val paperColor: Int
 ) {
 
-    /** Light-blue ruling, pre-blended over [paperColor] so its paint is opaque. */
-    private val lineColor = blendRulingOverPaper(0x99B3E5FC.toInt(), paperColor)
-    /** Red/pink vertical margin line (classic composition-notebook look). */
-    private val marginColor = 0xFFEF9A9A.toInt()
+    // ------------------------------------------------------------------
+    // Constants
+    // ------------------------------------------------------------------
+    /** Ruled-line source colour (more saturated than the final line) blended at 60 % over the paper. */
+    private val RULING_SOURCE = 0x995FA4E6.toInt()
+    /** Ruled-line colour, pre-blended over [paperColor] so the paint is opaque: about #9CC3E6. */
+    private val RULING_COLOR = blendRulingOverPaper(RULING_SOURCE, paperColor)
+    /** Ruled-line thickness: 1 dp, rendered at max(2 px, density) rounded to whole pixels. */
+    private val RULING_THICKNESS_DP = 1f
+    /** Vertical margin line colour: about #E57373. */
+    private val MARGIN_COLOR = 0xFFE57373.toInt()
+    /** Vertical margin line thickness: 1.5 dp. */
+    private val MARGIN_THICKNESS_DP = 1.5f
+    /** Distance from the left edge to the margin line (~32 dp). */
+    private val MARGIN_WIDTH_DP = 32f
 
     /** Effective dpi: ydpi, falling back to density * 160 when ydpi is 0. */
     private val effectiveYdpi: Float
@@ -42,39 +58,41 @@ class PaperRenderer(
     /** Ruled line spacing in pixels: 7 mm -> px = 7 * ydpi / 25.4. */
     private val lineSpacingPx: Float = ruledLineSpacing(effectiveYdpi)
 
-    /** Distance from the left edge to the margin line (~32 dp). */
-    private val marginWidthPx: Float = 32f * metrics.density
+    /** Distance from the left edge to the margin line in pixels. */
+    private val marginWidthPx: Float = MARGIN_WIDTH_DP * metrics.density
 
     private val fillPaint = Paint().apply { color = paperColor }
     private val linePaint = Paint().apply {
         isAntiAlias = false
-        color = lineColor
-        strokeWidth = 1f
+        color = RULING_COLOR
+        strokeWidth = max(2f, metrics.density).roundToInt().toFloat()
     }
     private val marginPaint = Paint().apply {
         isAntiAlias = true
-        color = marginColor
-        strokeWidth = 2f
+        color = MARGIN_COLOR
+        strokeWidth = max(1f, (MARGIN_THICKNESS_DP * metrics.density).roundToInt().toFloat())
     }
 
     /** Reused clip rect for the per-draw culling test (no per-call allocation). */
     private val clipRect = Rect()
 
     /** Draws the complete paper background onto [canvas]. */
-    fun draw(canvas: Canvas, width: Int, height: Int) {
+    fun draw(canvas: Canvas, width: Int, height: Int, contentTopPx: Int) {
         canvas.drawPaint(fillPaint)
         if (!canvas.getClipBounds(clipRect)) {
             clipRect.set(0, 0, width, height)
         }
-        drawRuledLines(canvas, width)
-        drawMarginLine(canvas, height)
+        drawRuledLines(canvas, width, contentTopPx)
+        drawMarginLine(canvas, height, contentTopPx)
     }
 
-    /** Draws only ruled lines whose y falls inside [clipRect]; no loop over all lines. */
-    private fun drawRuledLines(canvas: Canvas, width: Int) {
+    /** Draws only ruled lines whose y falls inside [clipRect] and below [contentTopPx]; no loop over all lines. */
+    private fun drawRuledLines(canvas: Canvas, width: Int, contentTopPx: Int) {
         // Lines start one spacing below the top; indices count from 1.
+        // Only lines at or below the toolbar bottom are drawn.
         // Widen the clip by 1 px so a line right at the clip edge is never culled.
-        val first = firstLineIndex(clipRect.top.toFloat() - 1f, lineSpacingPx)
+        val top = max(clipRect.top.toFloat(), contentTopPx.toFloat()) - 1f
+        val first = firstLineIndex(top, lineSpacingPx)
         val last = lastLineIndex(clipRect.bottom.toFloat() + 1f, lineSpacingPx)
         if (last < first) return // clip sits between two lines: nothing to draw
         for (i in first..last) {
@@ -84,11 +102,12 @@ class PaperRenderer(
         }
     }
 
-    /** Draws the vertical margin line only when [clipRect] contains its x. */
-    private fun drawMarginLine(canvas: Canvas, height: Int) {
+    /** Draws the vertical margin line only below [contentTopPx] when [clipRect] contains its x. */
+    private fun drawMarginLine(canvas: Canvas, height: Int, contentTopPx: Int) {
         val x = marginWidthPx
         if (x + 1f < clipRect.left.toFloat() || x - 1f > clipRect.right.toFloat()) return
-        canvas.drawLine(x, 0f, x, height.toFloat(), marginPaint)
+        val top = max(clipRect.top.toFloat(), contentTopPx.toFloat())
+        canvas.drawLine(x, top, x, height.toFloat(), marginPaint)
     }
 }
 

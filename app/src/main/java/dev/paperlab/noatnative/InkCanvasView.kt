@@ -12,8 +12,6 @@ import androidx.core.content.ContextCompat
 import dev.paperlab.noatnative.R
 import dev.paperlab.noatnative.invalidateStrokeBounds
 import java.util.Locale
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * The drawing surface of the page view.
@@ -28,8 +26,9 @@ import kotlin.math.min
  *   clears the live stroke, so the finished-stroke handoff is a single frame
  *   (no stroke-end flicker).
  * - Measurement text is drawn here only when new frame data is available
- *   (at most once per second from [PageView.startFrameMetrics]); the frame
- *   listener never drives per-frame invalidation of this canvas.
+ *   (at most once per second from [PageView.startFrameMetrics]) and only
+ *   when [showMetrics] is true; the frame listener never drives per-frame
+ *   invalidation of this canvas.
  */
 class InkCanvasView @JvmOverloads constructor(
     context: Context,
@@ -44,13 +43,21 @@ class InkCanvasView @JvmOverloads constructor(
         ContextCompat.getColor(context, R.color.paper_color)
     )
     /** Semi-transparent background behind the measurement text so ink does not run through it. */
-    private val metricsBgPaint = Paint().apply { color = 0xA6FFFFFF.toInt() }
+    private val metricsBgPaint = Paint().apply { color = ContextCompat.getColor(context, R.color.metrics_bg) }
     private val metricsPaint = Paint().apply {
         isAntiAlias = true
-        color = 0xFF333333.toInt()
-        textSize = 14f
+        color = ContextCompat.getColor(context, R.color.metrics_text)
+        textSize = resources.getDimension(R.dimen.metrics_text_size)
     }
     private val textBounds = Rect()
+
+    /** Eraser radius in page pixels (about 10 dp, density-scaled). */
+    private val eraserRadiusPx: Float = resources.getDimension(R.dimen.eraser_radius)
+
+    /** Measurement-text layout, read once from dimensions (dp/sp scaled to pixels). */
+    private val metricsTextPad: Float = resources.getDimension(R.dimen.metrics_text_pad)
+    private val metricsPadStart: Float = resources.getDimension(R.dimen.metrics_pad_start)
+    private val metricsPadTop: Float = resources.getDimension(R.dimen.metrics_pad_top)
 
     private var renderer: StrokeRenderer? = null
 
@@ -69,15 +76,14 @@ class InkCanvasView @JvmOverloads constructor(
      */
     var toolbarBottom: Int = 0
 
+    /** When true the measurement overlay is drawn (toggled from PageView, kept in memory only). */
+    var showMetrics: Boolean = false
+
     /** When true, touch erases whole finished strokes instead of drawing ink. */
     var eraserMode: Boolean = false
 
     /** Previous eraser touch point, used to fill gaps between samples. */
     private var previousEraserPoint: PointF? = null
-
-    /** Eraser radius in page pixels: about 10 dp, density-scaled. */
-    private val eraserRadiusPx: Float
-        get() = 10f * resources.displayMetrics.density
 
     /** Called when the finished-stroke history changes (new stroke, undo, redo, erase, clear). */
     var onHistoryChanged: () -> Unit = {}
@@ -225,9 +231,10 @@ class InkCanvasView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        paperRenderer.draw(canvas, width, height)
+        paperRenderer.draw(canvas, width, height, toolbarBottom)
         renderer?.drawFinished(canvas)
         val m = metrics ?: return
+        if (!showMetrics) return
         val text = buildString {
             append("frames p50/p90/p99/worst (ms): ")
             append(String.format(Locale.ROOT, "%.1f", m.p50Ms)).append('/')
@@ -243,13 +250,13 @@ class InkCanvasView @JvmOverloads constructor(
         // Draw the text on a semi-transparent background so finished strokes
         // do not run through it.
         metricsPaint.getTextBounds(text, 0, text.length, textBounds)
-        val textX = 8f
-        val textY = (toolbarBottom + 24).toFloat()
+        val textX = metricsPadStart
+        val textY = (toolbarBottom + metricsPadTop).toFloat()
         canvas.drawRect(
-            textX - 4f,
-            textY - textBounds.height() - 4f,
-            textX + textBounds.width() + 4f,
-            textY + 4f,
+            textX - metricsTextPad,
+            textY - textBounds.height() - metricsTextPad,
+            textX + textBounds.width() + metricsTextPad,
+            textY + metricsTextPad,
             metricsBgPaint
         )
         canvas.drawText(text, textX, textY, metricsPaint)

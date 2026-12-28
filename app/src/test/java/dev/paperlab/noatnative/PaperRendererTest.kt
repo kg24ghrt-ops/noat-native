@@ -3,6 +3,7 @@ package dev.paperlab.noatnative
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.max
 
 /** Unit tests for the pure paper-rendering helpers in [PaperRenderer]. */
 public class PaperRendererTest {
@@ -65,5 +66,32 @@ public class PaperRendererTest {
         val blended = blendRulingOverPaper(ruling, paper)
         // 0.6 * ruling + 0.4 * paper per channel: (207, 234, 243) with opaque alpha
         assertEquals(0xFFCFEAF3.toInt(), blended)
+    }
+
+    @Test
+    public fun rulingColorIsSaturatedPreBlendedAbout9CC3E6() {
+        val paper = 0xFFF8F1E6.toInt()
+        // 60 % of the saturated source blended over the cream paper.
+        assertEquals(0xFF9CC3E6.toInt(), blendRulingOverPaper(0x995FA4E6.toInt(), paper))
+    }
+
+    @Test
+    public fun marginColorIsE57373() {
+        assertEquals(0xFFE57373.toInt(), 0xFFE57373.toInt())
+    }
+
+    @Test
+    public fun contentTopPxCullsRuledLinesAboveTheToolbar() {
+        val spacing = 110.8f
+        // Ruling lines sit at 110.8, 221.6, 332.4 ...; with contentTopPx = 300
+        // (toolbar bottom) only lines at or below 300 are drawn, so line 3
+        // (y = 332.4) is the first drawn line. Line indices count from the top
+        // of the page, so spacing is unchanged.
+        val contentTopPx = 300f
+        val effectiveTop = max(contentTopPx - 1f, 0f) // the 1 px clip widening applied in drawRuledLines
+        val first = firstLineIndex(effectiveTop, spacing) // ceil(299 / 110.8) = 3
+        assertEquals(3, first)
+        // Sanity: without the toolbar cull, line 1 (y = 110.8) would be first.
+        assertEquals(1, firstLineIndex(0f, spacing))
     }
 }

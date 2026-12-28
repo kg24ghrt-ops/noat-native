@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/toolbar_background"/>
+    <item android:gravity="bottom">
+        <shape android:shape="rectangle">
+            <size android:height="@dimen/toolbar_divider_height"/>
+            <solid android:color="@color/toolbar_divider"/>
+        </shape>
+    </item>
+</layer-list>

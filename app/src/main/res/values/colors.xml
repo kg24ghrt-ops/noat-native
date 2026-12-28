@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="paper_color">#F8F1E6</color>
+    <color name="toolbar_background">#EFE6D6</color>
+    <color name="toolbar_divider">#B9A886</color>
+    <color name="ink_dark">#2B2B2B</color>
+    <color name="button_text_disabled">#612B2B2B</color>
+    <color name="button_tonal_active">#1F2B2B2B</color>
+    <color name="metrics_text">#FF333333</color>
+    <color name="metrics_bg">#A6FFFFFF</color>
 </resources>

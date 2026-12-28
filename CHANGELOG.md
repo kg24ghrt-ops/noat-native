@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.7.0 (2026-12-28) — Paper + mobile UI polish
+
+### Changed
+- `PaperRenderer`: `RULING_COLOR`, `RULING_THICKNESS_DP` and `MARGIN_COLOR` in one
+  constants block at the top of the class. Ruling is 1 dp (whole pixels,
+  anti-aliasing off), more saturated and pre-blended against the paper
+  (#9CC3E6). Margin line is 1.5 dp (#E57373).
+- `PaperRenderer.draw`: gains a `contentTopPx` parameter (bottom edge of the
+  toolbar including the top inset); ruling lines and the margin line are only
+  drawn below it while the cream fill still covers the whole canvas. Line
+  indices still count from the top of the page.
+- Unit test: `contentTopPx = 300`, spacing 110.8 -> first drawn line index 3;
+  ruling color verified as #9CC3E6.
+- Toolbar: one slim opaque strip pinned below the status bar and display
+  cutout (window insets), solid #EFE6D6 background with a 1 dp divider on the
+  bottom edge; nothing from the page shows through it.
+- Buttons: five equal-width quiet (text/tonal) buttons in dark ink (#2B2B2B),
+  minimum 48 dp touch target, 14 sp text, single line with end ellipsis.
+  Disabled is the same colour at 38% alpha. The Pen/Eraser button shows the
+  current tool and gets a tonal background while the eraser is on; Clear keeps
+  the same weight (no red).
+- Gesture bars: bottom navigation/gesture inset respected; paper stays
+  edge to edge.
+- Measurement overlay: hidden by default; long-press on Copy toggles it
+  (in-memory only); Copy tap still copies the results.
+- Large font scale / landscape: if the five labels do not fit, the toolbar
+  scrolls horizontally (HorizontalScrollView) instead of shrinking the text.
+- All colours in `colors.xml` and all sizes in `dimens.xml`; no hard-coded hex
+  or dp in Kotlin except the `PaperRenderer` constants block.
+- Version bump 1.6.2 -> 1.7.0 (`versionCode` default 16 -> 17)
+
 ## 1.6.2 (2026-12-28) — Paper rendering edge-case fix
 
 ### Fixed
