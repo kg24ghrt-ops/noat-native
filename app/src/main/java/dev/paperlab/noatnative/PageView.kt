@@ -13,9 +13,11 @@ import android.view.Window
 import android.view.Window.OnFrameMetricsAvailableListener
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
+import dev.paperlab.noatnative.R
 import dev.paperlab.noatnative.invalidateStrokeBounds
 import com.google.android.material.button.MaterialButton
 import java.util.concurrent.Executors
@@ -91,7 +93,8 @@ class PageView @JvmOverloads constructor(
     private lateinit var redoButton: MaterialButton
 
     init {
-        setBackgroundColor(0xFFF8F1E6.toInt()) // paper color, edge-to-edge
+        // Paper color, edge-to-edge: status/navigation bar insets continue the paper look.
+        setBackgroundColor(ContextCompat.getColor(context, R.color.paper_color))
 
         val match = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         canvas.layoutParams = match

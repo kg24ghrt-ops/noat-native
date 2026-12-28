@@ -8,6 +8,8 @@ import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import androidx.core.content.ContextCompat
+import dev.paperlab.noatnative.R
 import dev.paperlab.noatnative.invalidateStrokeBounds
 import java.util.Locale
 import kotlin.math.max
@@ -37,7 +39,10 @@ class InkCanvasView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     /** Renders the notebook-paper background (cream fill, blue ruling, red margin). */
-    private val paperRenderer = PaperRenderer(resources.displayMetrics.density)
+    private val paperRenderer = PaperRenderer(
+        resources.displayMetrics,
+        ContextCompat.getColor(context, R.color.paper_color)
+    )
     /** Semi-transparent background behind the measurement text so ink does not run through it. */
     private val metricsBgPaint = Paint().apply { color = 0xA6FFFFFF.toInt() }
     private val metricsPaint = Paint().apply {

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.6.1 (2026-12-28) — Paper rendering refinements
+
+### Changed
+- `PaperRenderer`: line spacing now derives from `DisplayMetrics.ydpi` (px =
+  7 * ydpi / 25.4, falling back to density * 160) via the pure `ruledLineSpacing`
+  function instead of density-scaled 7 mm.
+- `PaperRenderer.draw()`: gets the canvas clip bounds once and draws only the
+  ruled lines whose y falls inside it, with the first/last line index computed
+  arithmetically (`firstLineIndex` / `lastLineIndex`, pure) — no loop over all
+  lines. The margin line is skipped when the clip does not contain its x.
+- Ruling color is pre-blended over the paper color (`blendRulingOverPaper`,
+  pure) so the line paint is opaque; horizontal lines have anti-aliasing off
+  and their y aligned to whole pixels.
+- Single `paper_color` constant (`#F8F1E6`) in `colors.xml`, read from
+  resources by `PaperRenderer` (via its constructor) and `PageView`.
+- Version bump 1.6.0 -> 1.6.1 (`versionCode` default 14 -> 15)
+
 ## 1.6.0 (2026-12-28) — Notebook paper background (B5 ruled lines)
 
 ### Added
