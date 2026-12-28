@@ -4,10 +4,12 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PointF
+import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import dev.paperlab.noatnative.invalidateStrokeBounds
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 
@@ -35,11 +37,14 @@ class InkCanvasView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private val bgPaint = Paint().apply { color = 0xFFF5F5F0.toInt() }
+    /** Semi-transparent background behind the measurement text so ink does not run through it. */
+    private val metricsBgPaint = Paint().apply { color = 0xA6FFFFFF.toInt() }
     private val metricsPaint = Paint().apply {
         isAntiAlias = true
         color = 0xFF333333.toInt()
         textSize = 14f
     }
+    private val textBounds = Rect()
 
     private var renderer: StrokeRenderer? = null
 
@@ -219,14 +224,28 @@ class InkCanvasView @JvmOverloads constructor(
         val m = metrics ?: return
         val text = buildString {
             append("frames p50/p90/p99/worst (ms): ")
-            append(m.p50Ms).append('/').append(m.p90Ms).append('/').append(m.p99Ms)
-            append('/').append(m.worstMs)
+            append(String.format(Locale.ROOT, "%.1f", m.p50Ms)).append('/')
+            append(String.format(Locale.ROOT, "%.1f", m.p90Ms)).append('/')
+            append(String.format(Locale.ROOT, "%.1f", m.p99Ms)).append('/')
+            append(String.format(Locale.ROOT, "%.1f", m.worstMs))
             append("  input->render: ").append(inputDelayMs).append(" ms")
             append("  frames: ").append(m.frameCount)
             append("  jank: ").append(m.jankFrames)
             append("  firstDraw: ").append(m.firstDrawFrameMs)
             append("  strokes: ").append(strokeCount)
         }
-        canvas.drawText(text, 8f, (toolbarBottom + 24).toFloat(), metricsPaint)
+        // Draw the text on a semi-transparent background so finished strokes
+        // do not run through it.
+        metricsPaint.getTextBounds(text, 0, text.length, textBounds)
+        val textX = 8f
+        val textY = (toolbarBottom + 24).toFloat()
+        canvas.drawRect(
+            textX - 4f,
+            textY - textBounds.height() - 4f,
+            textX + textBounds.width() + 4f,
+            textY + 4f,
+            metricsBgPaint
+        )
+        canvas.drawText(text, textX, textY, metricsPaint)
     }
 }

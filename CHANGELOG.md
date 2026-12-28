@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.5.0 (2026-12-28) — Chunked stroke drawing
+
+### Added
+- `Chunking`: pure-Kotlin polyline splitting (`chunk`, default extent 256 px)
+  that divides a stroke into pieces whose bounding box stays within the
+  extent; consecutive pieces share their boundary point, and segments longer
+  than the extent are subdivided with interpolated points that live only in
+  the drawing chunks, never in `StrokeData`/`points`.
+- `FinishedStrokeGeometry.drawChunks`: per-stroke drawing chunks (path +
+  bounds) built once at commit and at load, replacing full-stroke replay for
+  small dirty rects.
+- `StrokeRenderer.chunkCount`: total drawing chunks across finished strokes;
+  Copy results JSON gains `chunkCount`.
+- Measurement overlay: p50/p90/p99/worst rounded to 1 decimal, drawn on a
+  semi-transparent background so strokes do not run through the text.
+- Toolbar buttons share any width (layout weight 1, `singleLine`, smaller
+  horizontal padding) with shorter labels ("Undo", "Redo", "Pen"/"Eraser",
+  "Clear", "Copy").
+
+### Changed
+- `drawFinished` keeps `Canvas.getClipBounds` culling (no `quickReject`) and
+  now skips chunks whose bounds do not intersect the clip, in addition to
+  whole-stroke culling.
+- `ResultsCopier.buildJson` takes `chunkCount`.
+- Version bump 1.4.2 -> 1.5.0 (`versionCode` default 10 -> 11)
+
 ## 1.4.2 (2026-12-28) — Save/load timing breakdown
 
 ### Changed

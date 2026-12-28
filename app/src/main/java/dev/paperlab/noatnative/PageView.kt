@@ -124,64 +124,70 @@ class PageView @JvmOverloads constructor(
     }
 
     private fun buildToolbar(): LinearLayout {
+        val density = resources.displayMetrics.density
         val row = LinearLayout(context).apply {
             layoutParams = LayoutParams(
                 LayoutParams.MATCH_PARENT,
-                (resources.displayMetrics.density * 48f).toInt()
+                (density * 48f).toInt()
             ).apply { gravity = Gravity.TOP }
             orientation = LinearLayout.HORIZONTAL
         }
 
-        undoButton = MaterialButton(context).apply {
-            text = "Undo"
-            setOnClickListener {
-                val changed = renderer.undo()
-                if (changed.isNotEmpty()) {
-                    invalidateChanged(*changed.toTypedArray())
-                    refreshToolbar()
-                    scheduleAutosave()
+        /** One toolbar button: shares the row width, stays on a single line. */
+        fun button(text: String, onClick: (MaterialButton) -> Unit): MaterialButton {
+            val hPad = (density * 4f).toInt() // smaller horizontal padding than the Material default
+            return MaterialButton(context).apply {
+                this.text = text
+                layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT).apply {
+                    weight = 1f
                 }
+                setSingleLine(true)
+                setPadding(hPad, 0, hPad, 0)
+                minWidth = 0 // let the button shrink below its default minimum on narrow screens
+                setOnClickListener { onClick(this) }
             }
         }
-        redoButton = MaterialButton(context).apply {
-            text = "Redo"
-            setOnClickListener {
-                val restored = renderer.redo()
-                if (restored.isNotEmpty()) {
-                    invalidateChanged(*restored.toTypedArray())
-                    refreshToolbar()
-                    scheduleAutosave()
-                }
-            }
-        }
-        val mode = MaterialButton(context).apply {
-            text = "Pen"
-            setOnClickListener {
-                eraserMode = !eraserMode
-                text = if (eraserMode) "Eraser" else "Pen"
-                canvas.eraserMode = eraserMode
-                refreshToolbar()
-            }
-        }
-        val clear = MaterialButton(context).apply {
-            text = "Clear"
-            setOnClickListener {
-                renderer.clear()
-                liveView.clearLiveStroke()
-                tracker.reset()
-                lastMetricsUiMs = 0L // refresh the metrics overlay on the next frame callback
-                canvas.setMetrics(
-                    FrameStats.EMPTY,
-                    0L,
-                    0
-                )
+
+        undoButton = button("Undo") { _ ->
+            val changed = renderer.undo()
+            if (changed.isNotEmpty()) {
+                invalidateChanged(*changed.toTypedArray())
                 refreshToolbar()
                 scheduleAutosave()
             }
         }
-        val copy = MaterialButton(context).apply {
-            text = "Copy results"
-            setOnClickListener { results.copy() }
+        redoButton = button("Redo") { _ ->
+            val restored = renderer.redo()
+            if (restored.isNotEmpty()) {
+                invalidateChanged(*restored.toTypedArray())
+                refreshToolbar()
+                scheduleAutosave()
+            }
+        }
+        val mode = button("Pen") { b ->
+            eraserMode = !eraserMode
+            b.text = if (eraserMode) "Eraser" else "Pen"
+            canvas.eraserMode = eraserMode
+            refreshToolbar()
+        }
+        val clear = button("Clear") { _ ->
+            renderer.clear()
+            liveView.clearLiveStroke()
+            tracker.reset()
+            lastMetricsUiMs = 0L // refresh the metrics overlay on the next frame callback
+            canvas.setMetrics(
+                FrameStats.EMPTY,
+                0L,
+                0
+            )
+            refreshToolbar()
+            scheduleAutosave()
+        }
+        val copy = button("Copy") { _ ->
+            // A click copies the results JSON. Long-press behavior is unchanged
+            // (none registered here; the system default long-press on a button
+            // does not copy, so this matches today's behavior).
+            results.copy()
         }
 
         row.addView(undoButton)

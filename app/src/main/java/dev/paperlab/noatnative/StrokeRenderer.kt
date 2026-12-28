@@ -27,8 +27,18 @@ data class FinishedStrokeGeometry(
     /** Number of input points of this stroke before simplification. */
     val pointCountRaw: Int,
     /** Number of points of this stroke kept after simplification. */
-    val pointCountKept: Int
+    val pointCountKept: Int,
+    /**
+     * Drawing chunks of this stroke: each chunk's path and bounds. Built once
+     * at commit and at load; [drawFinished] skips chunks whose bounds do not
+     * intersect the canvas clip. Consecutive chunks share their boundary
+     * point, so retained points stay close to the original point count.
+     */
+    val drawChunks: List<DrawChunk> = emptyList()
 )
+
+/** One drawing chunk of a finished stroke: its path and culling bounds. */
+data class DrawChunk(val path: Path, val bounds: RectF)
 
 /**
  * Drawing backend for the page view.
@@ -54,6 +64,8 @@ interface StrokeRenderer {
     val pointCountRaw: Int
     /** Sum of [FinishedStrokeGeometry.pointCountKept] across finished strokes. */
     val pointCountKept: Int
+    /** Total drawing chunks across finished strokes (for Copy results). */
+    val chunkCount: Int
     fun drawFinished(canvas: Canvas)
     /**
      * Returns the dirty rect of live-stroke points added since the last call

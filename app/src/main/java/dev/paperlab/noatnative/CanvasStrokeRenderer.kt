@@ -7,6 +7,8 @@ import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Rect
 import android.os.SystemClock
+import dev.paperlab.noatnative.chunk
+import dev.paperlab.noatnative.DEFAULT_MAX_EXTENT
 import kotlin.math.max
 import kotlin.math.min
 
@@ -15,11 +17,16 @@ import kotlin.math.min
  *
  * Finished strokes live in [StrokeStore] as retained [Path]s, each built once
  * at commit time from the Ramer–Douglas–Peucker simplified point list
- * ([Simplify], tolerance 0.4 px; first and last points kept). [drawFinished]
- * draws the stored paths with no rebuilding and no list copies per frame,
- * skipping strokes whose bounds do not intersect the canvas clip (using
- * [Canvas.getClipBounds], which works on all API levels). The live stroke is
- * built incrementally in [livePath] with no per-event list copies.
+ * ([Simplify], tolerance 0.4 px; first and last points kept). Each finished
+ * stroke is also split into [DrawChunk]s ([chunk], default extent 256 px)
+ * whose bounding boxes are small enough for per-chunk culling: long strokes
+ * are no longer replayed in full when only a small dirty rect is redrawn.
+ * Segments longer than the chunk extent are subdivided with interpolated
+ * points, which exist only in the drawing chunks, never in
+ * [FinishedStrokeGeometry.points]. [drawFinished] draws each chunk whose
+ * bounds intersect the canvas clip (using [Canvas.getClipBounds], which works
+ * on all API levels), skipping the rest. The live stroke is built
+ * incrementally in [livePath] with no per-event list copies.
  */
 class CanvasStrokeRenderer : StrokeRenderer {
     private val store = StrokeStore()
@@ -70,26 +77,18 @@ class CanvasStrokeRenderer : StrokeRenderer {
     override fun commitStroke(eventTime: Long) {
         inputDelayMs = SystemClock.uptimeMillis() - eventTime
         if (!livePath.isEmpty) {
-            // Simplify before building the retained path; keep first and last points.
+            // Simplify before building the retained geometry; keep first and last points.
             val kept = Simplify.simplify(
                 livePoints,
                 Simplify.DEFAULT_TOLERANCE_PX,
                 { it.x },
                 { it.y }
             )
-            val path = Path().apply {
-                moveTo(kept[0].x, kept[0].y)
-                for (i in 1 until kept.size) {
-                    lineTo(kept[i].x, kept[i].y)
-                }
-            }
             store.add(
-                FinishedStrokeGeometry(
-                    path,
+                finishedGeometry(
+                    kept,
                     color,
                     width,
-                    strokeBounds(kept, width),
-                    kept,
                     livePoints.size,
                     kept.size
                 )
@@ -198,13 +197,7 @@ class CanvasStrokeRenderer : StrokeRenderer {
     override fun loadPage(strokes: List<StrokeData>) {
         val geometry = strokes.map { s ->
             val pts = s.points.map { PointF(it.x, it.y) }
-            val path = Path().apply {
-                if (pts.isEmpty()) return@apply
-                moveTo(pts[0].x, pts[0].y)
-                for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
-            }
-            val bounds = if (pts.isEmpty()) RectF(0f, 0f, 0f, 0f) else strokeBounds(pts, s.width)
-            FinishedStrokeGeometry(path, s.color, s.width, bounds, pts, pts.size, pts.size)
+            finishedGeometry(pts, s.color, s.width, pts.size, pts.size)
         }
         store.replaceWith(geometry)
     }
@@ -221,6 +214,9 @@ class CanvasStrokeRenderer : StrokeRenderer {
     override val pointCountKept: Int
         get() = pointCountKeptTotal
 
+    override val chunkCount: Int
+        get() = store.all.sumOf { it.drawChunks.size }
+
     /** Returns the accumulated dirty rect and resets it. */
     override fun takeDirtyBounds(): RectF {
         val result = RectF(dirtyBounds)
@@ -234,14 +230,19 @@ class CanvasStrokeRenderer : StrokeRenderer {
     override fun drawFinished(canvas: Canvas) {
         // [Canvas.getClipBounds] works on all API levels (unlike
         // [Canvas.quickReject], which is API 30+). Fetch once per call, no
-        // per-stroke allocation.
+        // per-stroke allocation. Strokes are culled at stroke level first
+        // (coarse bounds), then per chunk (tight bounds), so a long stroke is
+        // redrawn only where the clip actually touches it.
         if (!canvas.getClipBounds(clipRect)) return
         for (s in store.all) {
             if (s in pendingErase) continue // erased this drag: hide until completeErase commits
             if (!intersects(clipRect, s.bounds)) continue
             finishedPaint.color = s.color
             finishedPaint.strokeWidth = s.width
-            canvas.drawPath(s.path, finishedPaint)
+            for (c in s.drawChunks) {
+                if (!intersects(clipRect, c.bounds)) continue
+                canvas.drawPath(c.path, finishedPaint)
+            }
         }
     }
 
@@ -281,5 +282,46 @@ class CanvasStrokeRenderer : StrokeRenderer {
             && bounds.right > clip.left.toFloat()
             && bounds.top < clip.bottom.toFloat()
             && bounds.bottom > clip.top.toFloat()
+    }
+
+    /** Builds the retained path of [pts] (moveTo + lineTo, empty path for empty input). */
+    private fun buildPath(pts: List<PointF>): Path =
+        Path().apply {
+            if (pts.isEmpty()) return@apply
+            moveTo(pts[0].x, pts[0].y)
+            for (i in 1 until pts.size) {
+                lineTo(pts[i].x, pts[i].y)
+            }
+        }
+
+    /** Splits [pts] into [DrawChunk]s whose bounds stay within [DEFAULT_MAX_EXTENT]. */
+    private fun buildDrawChunks(pts: List<PointF>): List<DrawChunk> =
+        chunk(pts, DEFAULT_MAX_EXTENT, { it.x }, { it.y }, { x, y -> PointF(x, y) }).map { cpts ->
+            DrawChunk(buildPath(cpts), strokeBounds(cpts, width))
+        }
+
+    /**
+     * Builds one [FinishedStrokeGeometry] from [pts]: path, expanded bounds,
+     * and drawing chunks. [pointCountRaw] / [pointCountKept] are passed in
+     * because they differ (raw = input count, kept = simplified count).
+     */
+    private fun finishedGeometry(
+        pts: List<PointF>,
+        color: Int,
+        width: Float,
+        pointCountRaw: Int,
+        pointCountKept: Int
+    ): FinishedStrokeGeometry {
+        val bounds = if (pts.isEmpty()) RectF(0f, 0f, 0f, 0f) else strokeBounds(pts, width)
+        return FinishedStrokeGeometry(
+            buildPath(pts),
+            color,
+            width,
+            bounds,
+            pts,
+            pointCountRaw,
+            pointCountKept,
+            buildDrawChunks(pts)
+        )
     }
 }

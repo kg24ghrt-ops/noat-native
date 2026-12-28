@@ -63,6 +63,7 @@ class ResultsCopier(
             renderer.finishedStrokes.size,
             renderer.pointCountRaw,
             renderer.pointCountKept,
+            renderer.chunkCount,
             memoryInfo.totalPss.toLong(),
             lastSaveMs,
             lastEncodeMs,
@@ -87,6 +88,7 @@ class ResultsCopier(
             strokeCount: Int,
             pointCountRaw: Int,
             pointCountKept: Int,
+            chunkCount: Int,
             pssKb: Long,
             saveMs: Long,
             encodeMs: Long,
@@ -102,6 +104,7 @@ class ResultsCopier(
                 append("\"strokeCount\":").append(strokeCount).append(',')
                 append("\"pointCountRaw\":").append(pointCountRaw).append(',')
                 append("\"pointCountKept\":").append(pointCountKept).append(',')
+                append("\"chunkCount\":").append(chunkCount).append(',')
                 append("\"pssKb\":").append(pssKb).append(',')
                 append("\"saveMs\":").append(saveMs).append(',')
                 append("\"encodeMs\":").append(encodeMs).append(',')
