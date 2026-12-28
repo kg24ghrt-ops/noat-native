@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.6.2 (2026-12-28) — Paper rendering edge-case fix
+
+### Fixed
+- `PaperRenderer.drawRuledLines`: widens the clip by 1 px before computing the
+  first/last ruled-line index so a 1 px line right at the clip edge is never culled.
+- `PaperRenderer.drawMarginLine`: skips the margin line only when its x plus
+  1 px is left of the clip or minus 1 px is right of it.
+- Added unit test: with spacing 100, a clip of top=101/bottom=150 keeps line 1
+  (y=100) after widening, while a clip of top=103/bottom=150 does not.
+
+### Changed
+- Version bump 1.6.1 -> 1.6.2 (`versionCode` default 15 -> 16)
+
 ## 1.6.1 (2026-12-28) — Paper rendering refinements
 
 ### Changed

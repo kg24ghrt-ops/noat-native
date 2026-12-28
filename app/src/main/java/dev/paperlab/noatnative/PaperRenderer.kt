@@ -73,8 +73,9 @@ class PaperRenderer(
     /** Draws only ruled lines whose y falls inside [clipRect]; no loop over all lines. */
     private fun drawRuledLines(canvas: Canvas, width: Int) {
         // Lines start one spacing below the top; indices count from 1.
-        val first = firstLineIndex(clipRect.top.toFloat(), lineSpacingPx)
-        val last = lastLineIndex(clipRect.bottom.toFloat(), lineSpacingPx)
+        // Widen the clip by 1 px so a line right at the clip edge is never culled.
+        val first = firstLineIndex(clipRect.top.toFloat() - 1f, lineSpacingPx)
+        val last = lastLineIndex(clipRect.bottom.toFloat() + 1f, lineSpacingPx)
         if (last < first) return // clip sits between two lines: nothing to draw
         for (i in first..last) {
             // Align y to whole pixels; anti-aliasing is off on [linePaint].
@@ -86,7 +87,7 @@ class PaperRenderer(
     /** Draws the vertical margin line only when [clipRect] contains its x. */
     private fun drawMarginLine(canvas: Canvas, height: Int) {
         val x = marginWidthPx
-        if (x < clipRect.left.toFloat() || x > clipRect.right.toFloat()) return
+        if (x + 1f < clipRect.left.toFloat() || x - 1f > clipRect.right.toFloat()) return
         canvas.drawLine(x, 0f, x, height.toFloat(), marginPaint)
     }
 }

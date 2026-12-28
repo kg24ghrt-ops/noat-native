@@ -43,6 +43,22 @@ public class PaperRendererTest {
     }
 
     @Test
+    public fun onePixelClipWidenedKeepsEdgeLine() {
+        // With the 1 px widening, top=101..bottom=150 covers line 1 (y=100).
+        val first = firstLineIndex(101f - 1f, spacing) // ceil(1.0) = 1
+        val last = lastLineIndex(150f + 1f, spacing)   // floor(1.51) = 1
+        assertTrue(first <= last)
+        assertEquals(1, first)
+        assertEquals(1, last)
+
+        // Without the widening, top=103..bottom=150 misses line 1 (y=100)
+        // and line 2 (y=200) is below the clip.
+        val firstNoWiden = firstLineIndex(103f, spacing) // ceil(1.03) = 2
+        val lastNoWiden = lastLineIndex(150f, spacing)   // floor(1.5) = 1
+        assertTrue(lastNoWiden < firstNoWiden)
+    }
+
+    @Test
     public fun blendRulingOverPaperIsFullyOpaque() {
         val paper = 0xFFF8F1E6.toInt()
         val ruling = 0x99B3E5FC.toInt() // semi-transparent light blue
