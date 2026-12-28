@@ -35,21 +35,21 @@ class PaperRenderer(
     private val paperColor: Int
 ) {
 
-    // ------------------------------------------------------------------
-    // Constants
-    // ------------------------------------------------------------------
-    /** Ruled-line source colour (more saturated than the final line) blended at 60 % over the paper. */
-    private val RULING_SOURCE = 0x995FA4E6.toInt()
     /** Ruled-line colour, pre-blended over [paperColor] so the paint is opaque: about #9CC3E6. */
     private val RULING_COLOR = blendRulingOverPaper(RULING_SOURCE, paperColor)
-    /** Ruled-line thickness: 1 dp, rendered at max(2 px, density) rounded to whole pixels. */
-    private val RULING_THICKNESS_DP = 1f
-    /** Vertical margin line colour: about #E57373. */
-    private val MARGIN_COLOR = 0xFFE57373.toInt()
-    /** Vertical margin line thickness: 1.5 dp. */
-    private val MARGIN_THICKNESS_DP = 1.5f
-    /** Distance from the left edge to the margin line (~32 dp). */
-    private val MARGIN_WIDTH_DP = 32f
+
+    companion object {
+        /** Ruled-line source colour (more saturated than the final line) blended at 60 % over the paper. */
+        private const val RULING_SOURCE = 0x995FA4E6.toInt()
+        /** Ruled-line thickness: 1 dp, rendered at max(2 px, density) rounded to whole pixels. */
+        private const val RULING_THICKNESS_DP = 1f
+        /** Vertical margin line colour: about #E57373. */
+        private const val MARGIN_COLOR = 0xFFE57373.toInt()
+        /** Vertical margin line thickness: 1.5 dp. */
+        private const val MARGIN_THICKNESS_DP = 1.5f
+        /** Distance from the left edge to the margin line (~32 dp). */
+        private const val MARGIN_WIDTH_DP = 32f
+    }
 
     /** Effective dpi: ydpi, falling back to density * 160 when ydpi is 0. */
     private val effectiveYdpi: Float

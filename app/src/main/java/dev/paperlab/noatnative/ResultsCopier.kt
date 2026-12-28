@@ -73,7 +73,7 @@ class ResultsCopier(
         )
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("noat_metrics", json))
-        Toast.makeText(context, "Results copied", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.results_copied), Toast.LENGTH_SHORT).show()
     }
 
     companion object {

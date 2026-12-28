@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.7.1 (2026-12-28) — Toolbar fixes
+
+### Changed
+- Toolbar row now fills the viewport (`isFillViewport = true`) so the five
+  weighted buttons span the screen width; each button keeps a 48 dp minimum
+  width and the row scrolls only when the buttons cannot fit.
+- Every button draws a bounded ripple (dark ink at about 12 % alpha) over its
+  transparent fill; the active-tool tonal background keeps the ripple.
+- Removed unused resources (`toolbar_button_text_size`, `margin_width`);
+  `results_copied` is now used by the Copy toast instead of a hard-coded string.
+- `PaperRenderer`: capitalised constants moved to a companion object as
+  `private const val`s; the pre-blended `RULING_COLOR` stays an instance val.
+- Patch bump 1.7.0 -> 1.7.1 (`versionCode` default 17 -> 18)
+
 ## 1.7.0 (2026-12-28) — Paper + mobile UI polish
 
 ### Changed

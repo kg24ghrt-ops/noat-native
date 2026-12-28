@@ -8,7 +8,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.Gravity
-import android.graphics.Color
 import android.view.View
 import android.view.Window
 import android.view.Window.OnFrameMetricsAvailableListener
@@ -180,6 +179,7 @@ class PageView @JvmOverloads constructor(
         /** One toolbar button: shares the row width, stays on a single line. */
         fun button(text: String, onClick: (Button) -> Unit): Button {
             val hPad = resources.getDimension(R.dimen.toolbar_button_padding_horizontal).toInt()
+            val minWidth = resources.getDimension(R.dimen.toolbar_button_min_width).toInt()
             return Button(context).apply {
                 this.text = text
                 layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT).apply {
@@ -190,10 +190,10 @@ class PageView @JvmOverloads constructor(
                 setEllipsize(android.text.TextUtils.TruncateAt.END)
                 setAllCaps(false)
                 setPadding(hPad, 0, hPad, 0)
-                minWidth = 0
-                // Quiet style: transparent fill, dark ink text. The active
-                // tool button gets a tonal background in refreshToolbar().
-                setBackgroundColor(Color.TRANSPARENT)
+                this.minWidth = minWidth
+                // Quiet style: ripple over a transparent fill. The active tool
+                // button gets a tonal ripple background in refreshToolbar().
+                setBackgroundResource(R.drawable.button_ripple)
                 setTextColor(textColor)
                 setOnClickListener { onClick(this) }
             }
@@ -258,7 +258,10 @@ class PageView @JvmOverloads constructor(
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, height)
             setBackgroundResource(R.drawable.toolbar_background)
             addView(row)
-            isFillViewport = false
+            // Fill the viewport so the five weighted buttons span the screen
+            // width; the row scrolls only when the buttons cannot fit at their
+            // minimum width.
+            isFillViewport = true
         }
         return scroll
     }
@@ -270,9 +273,9 @@ class PageView @JvmOverloads constructor(
         // The Pen/Eraser button shows the current tool. While the eraser is on
         // it gets a tonal background; otherwise it is a plain quiet button.
         val active = eraserMode
-        modeButton.setBackgroundColor(
-            if (active) ContextCompat.getColor(context, R.color.button_tonal_active)
-            else ContextCompat.getColor(context, android.R.color.transparent)
+        // The active-tool tonal background keeps the button ripple.
+        modeButton.setBackgroundResource(
+            if (active) R.drawable.button_ripple_active else R.drawable.button_ripple
         )
     }
 
