@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.2 (2026-12-28) — Save/load timing breakdown
+
+### Changed
+- `PageView.savePageIfDirty`: `saveMs` now covers the whole operation
+  (snapshot + encode + `PageStorage.save` including fsync and rename), and
+  `encodeMs` / `writeMs` are reported separately in Copy results.
+- `PageView.loadPage`: `loadMs` now covers read + decode + rebuild, not just
+  the file read.
+- `ResultsCopier`: Copy results JSON gains `encodeMs` and `writeMs` fields.
+
 ## 1.4.1 (2026-12-28) — Save/load fixes
 
 ### Fixed

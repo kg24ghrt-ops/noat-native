@@ -19,11 +19,19 @@ class ResultsCopier(
     private val tracker: FrameStatsTracker,
     private val renderer: StrokeRenderer
 ) {
-    /** Milliseconds the last save took, or -1 when nothing has been saved yet. */
+    /** Milliseconds the last save took (snapshot + encode + write), or -1 when nothing has been saved yet. */
     var lastSaveMs: Long = -1
         private set
 
-    /** Milliseconds the last load took, or -1 when nothing has been loaded yet. */
+    /** Milliseconds the last encode took (snapshotPage + PageFile.encode), or -1 when nothing has been saved yet. */
+    var lastEncodeMs: Long = -1
+        private set
+
+    /** Milliseconds the last write took (PageStorage.save including fsync and rename), or -1 when nothing has been saved yet. */
+    var lastWriteMs: Long = -1
+        private set
+
+    /** Milliseconds the last load took (read + decode + rebuild), or -1 when nothing has been loaded yet. */
     var lastLoadMs: Long = -1
         private set
 
@@ -32,8 +40,10 @@ class ResultsCopier(
         private set
 
     /** Records a completed save so [copy] can report it. */
-    fun onSave(saveMs: Long, fileBytes: Long) {
+    fun onSave(saveMs: Long, encodeMs: Long, writeMs: Long, fileBytes: Long) {
         lastSaveMs = saveMs
+        lastEncodeMs = encodeMs
+        lastWriteMs = writeMs
         lastFileBytes = fileBytes
     }
 
@@ -55,6 +65,8 @@ class ResultsCopier(
             renderer.pointCountKept,
             memoryInfo.totalPss.toLong(),
             lastSaveMs,
+            lastEncodeMs,
+            lastWriteMs,
             lastLoadMs,
             lastFileBytes
         )
@@ -77,6 +89,8 @@ class ResultsCopier(
             pointCountKept: Int,
             pssKb: Long,
             saveMs: Long,
+            encodeMs: Long,
+            writeMs: Long,
             loadMs: Long,
             fileBytes: Long
         ): String =
@@ -90,6 +104,8 @@ class ResultsCopier(
                 append("\"pointCountKept\":").append(pointCountKept).append(',')
                 append("\"pssKb\":").append(pssKb).append(',')
                 append("\"saveMs\":").append(saveMs).append(',')
+                append("\"encodeMs\":").append(encodeMs).append(',')
+                append("\"writeMs\":").append(writeMs).append(',')
                 append("\"loadMs\":").append(loadMs).append(',')
                 append("\"fileBytes\":").append(fileBytes)
                 append('}')

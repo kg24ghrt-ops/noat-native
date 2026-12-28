@@ -213,31 +213,36 @@ class PageView @JvmOverloads constructor(
     fun loadPage() {
         val start = SystemClock.uptimeMillis()
         val loaded = PageStorage.load(context)
-        val loadMs = SystemClock.uptimeMillis() - start
+        val fileBytes = loaded?.size?.toLong() ?: -1L
         loaded?.let { bytes ->
-            val fileBytes = bytes.size.toLong()
             PageFile.decode(bytes)?.let { renderer.loadPage(it) }
                 ?: run {
                     // The saved page is invalid: quarantine it so it can't be
                     // overwritten on next save, and start with an empty page.
                     PageStorage.quarantineInvalid(context)
                 }
-            results.onLoad(loadMs, fileBytes)
-        } ?: results.onLoad(loadMs, -1L)
+        }
+        val loadMs = SystemClock.uptimeMillis() - start
+        results.onLoad(loadMs, fileBytes)
     }
 
     /** Saves the page only when something changed since the last save. */
     fun savePageIfDirty() {
         if (!renderer.isDirty) return
         val start = SystemClock.uptimeMillis()
-        val bytes = PageFile.encode(renderer.snapshotPage())
-        val saveMs = SystemClock.uptimeMillis() - start
+        val strokes = renderer.snapshotPage()
+        val encodeStart = SystemClock.uptimeMillis()
+        val bytes = PageFile.encode(strokes)
+        val encodeMs = SystemClock.uptimeMillis() - encodeStart
+        val writeStart = SystemClock.uptimeMillis()
         val saved = PageStorage.save(context, bytes)
+        val writeMs = SystemClock.uptimeMillis() - writeStart
+        val saveMs = SystemClock.uptimeMillis() - start
         if (saved) {
             renderer.markSaved()
-            results.onSave(saveMs, bytes.size.toLong())
+            results.onSave(saveMs, encodeMs, writeMs, bytes.size.toLong())
         } else {
-            results.onSave(saveMs, -1)
+            results.onSave(saveMs, encodeMs, writeMs, -1)
         }
     }
 
