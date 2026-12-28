@@ -18,6 +18,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
 import dev.paperlab.noatnative.invalidateStrokeBounds
 import com.google.android.material.button.MaterialButton
+import java.util.concurrent.Executors
 
 /**
  * The page view: fills the screen in edge-to-edge mode.
@@ -65,6 +66,14 @@ class PageView @JvmOverloads constructor(
     fun cancelAutosave() {
         autosaveHandler.removeCallbacks(autosaveRunnable)
     }
+
+    /** Executes page save disk I/O (snapshot, encode, fsync, rename) off the UI thread. */
+    private val saveExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "page-save").apply { isDaemon = true }
+    }
+
+    /** Posts save results back to the main thread. */
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val canvas = InkCanvasView(context) {
         // Live path is appended incrementally by the renderer; draw it here.
@@ -235,20 +244,28 @@ class PageView @JvmOverloads constructor(
     /** Saves the page only when something changed since the last save. */
     fun savePageIfDirty() {
         if (!renderer.isDirty) return
-        val start = SystemClock.uptimeMillis()
+        // Snapshot on the main thread where the stroke list is not concurrently
+        // modified (all mutations happen on the UI thread), then do the
+        // blocking encode + fsync + rename on a background thread so autosave
+        // (and onStop) never jank the UI or risk an ANR.
         val strokes = renderer.snapshotPage()
-        val encodeStart = SystemClock.uptimeMillis()
-        val bytes = PageFile.encode(strokes)
-        val encodeMs = SystemClock.uptimeMillis() - encodeStart
-        val writeStart = SystemClock.uptimeMillis()
-        val saved = PageStorage.save(context, bytes)
-        val writeMs = SystemClock.uptimeMillis() - writeStart
-        val saveMs = SystemClock.uptimeMillis() - start
-        if (saved) {
-            renderer.markSaved()
-            results.onSave(saveMs, encodeMs, writeMs, bytes.size.toLong())
-        } else {
-            results.onSave(saveMs, encodeMs, writeMs, -1)
+        saveExecutor.execute {
+            val start = SystemClock.uptimeMillis()
+            val encodeStart = SystemClock.uptimeMillis()
+            val bytes = PageFile.encode(strokes)
+            val encodeMs = SystemClock.uptimeMillis() - encodeStart
+            val writeStart = SystemClock.uptimeMillis()
+            val saved = PageStorage.save(context, bytes)
+            val writeMs = SystemClock.uptimeMillis() - writeStart
+            val saveMs = SystemClock.uptimeMillis() - start
+            mainHandler.post {
+                if (saved) {
+                    renderer.markSaved()
+                    results.onSave(saveMs, encodeMs, writeMs, bytes.size.toLong())
+                } else {
+                    results.onSave(saveMs, encodeMs, writeMs, -1)
+                }
+            }
         }
     }
 

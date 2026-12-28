@@ -2,6 +2,7 @@ package dev.paperlab.noatnative
 
 import android.content.Context
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 
 /**
@@ -57,11 +58,27 @@ object PageStorage {
                 it.write(bytes)
                 it.fd.sync()
             }
-            temp.renameTo(target)
+            val renamed = temp.renameTo(target)
+            // fsync the parent directory so the rename is durable across a crash/power loss.
+            fsyncDirectory(dir)
+            renamed
         } catch (_: Exception) {
             false
         } finally {
             if (temp.exists()) temp.delete()
+        }
+    }
+
+    /**
+     * Best-effort fsync of the parent directory so a [renameTo] survives a crash.
+     * Failure here does not affect the reported save result, which is determined
+     * by the rename itself.
+     */
+    private fun fsyncDirectory(dir: File) {
+        try {
+            FileInputStream(dir).use { it.fd.sync() }
+        } catch (_: Exception) {
+            // Best effort only; some file systems cannot fsync a directory fd.
         }
     }
 }
