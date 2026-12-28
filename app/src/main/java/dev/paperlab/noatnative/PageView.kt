@@ -2,22 +2,25 @@ package dev.paperlab.noatnative
 
 import android.app.Activity
 import android.content.Context
+import android.content.res.ColorStateList
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.Window
 import android.view.Window.OnFrameMetricsAvailableListener
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
+import dev.paperlab.noatnative.R
 import dev.paperlab.noatnative.invalidateStrokeBounds
-import com.google.android.material.button.MaterialButton
 import java.util.concurrent.Executors
 
 /**
@@ -34,6 +37,14 @@ import java.util.concurrent.Executors
  *   invalidation of the ink canvas. The measurement text is drawn below the
  *   toolbar so the Clear/Copy buttons do not hide it.
  * - Clear / Copy-results buttons live in the toolbar.
+ *
+ * The toolbar is one slim opaque strip pinned below the status bar and
+ * display cutout (via window insets), with a solid background slightly darker
+ * than the paper and a 1 dp divider on its bottom edge. It holds five
+ * equal-width buttons (Undo, Redo, Pen/Eraser, Clear, Copy) in dark ink
+ * colour. The Pen/Eraser button shows the current tool and gets a tonal
+ * background while the eraser is on. Copy toggles the measurement overlay on
+ * long-press; a normal tap still copies the results.
  */
 class PageView @JvmOverloads constructor(
     context: Context,
@@ -47,6 +58,9 @@ class PageView @JvmOverloads constructor(
     private var lastMetricsUiMs = 0L
     private var frameMetricsStarted = false
     private var eraserMode = false
+
+    /** Measurement overlay visibility, kept in memory only. */
+    private var showMetrics = false
 
     private val liveView = LiveStrokeView(context)
 
@@ -87,11 +101,15 @@ class PageView @JvmOverloads constructor(
     }
 
     /** Undo / Redo toolbar buttons, refreshed after every history change. */
-    private lateinit var undoButton: MaterialButton
-    private lateinit var redoButton: MaterialButton
+    private lateinit var undoButton: Button
+    private lateinit var redoButton: Button
+
+    /** Pen / Eraser mode button: label shows the current tool. */
+    private lateinit var modeButton: Button
 
     init {
-        setBackgroundColor(0xFFF5F5F0.toInt()) // off-white, edge-to-edge
+        // Paper color, edge-to-edge: status/navigation bar insets continue the paper look.
+        setBackgroundColor(ContextCompat.getColor(context, R.color.paper_color))
 
         val match = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         canvas.layoutParams = match
@@ -110,6 +128,7 @@ class PageView @JvmOverloads constructor(
         val toolbar = buildToolbar()
         val toolbarHeight = toolbar.layoutParams.height
         canvas.toolbarBottom = toolbarHeight // draw measurement text below the toolbar
+        canvas.showMetrics = showMetrics
         addView(toolbar)
 
         refreshToolbar()
@@ -132,32 +151,55 @@ class PageView @JvmOverloads constructor(
         }
     }
 
-    private fun buildToolbar(): LinearLayout {
-        val density = resources.displayMetrics.density
+    /**
+     * Builds the toolbar: one slim opaque strip with five equal-width buttons.
+     * Wrapped in a [HorizontalScrollView] so the row scrolls horizontally when
+     * the five labels do not fit (large font scale, landscape) instead of
+     * shrinking the text.
+     */
+    private fun buildToolbar(): HorizontalScrollView {
+        val height = resources.getDimension(R.dimen.toolbar_height).toInt()
+
         val row = LinearLayout(context).apply {
             layoutParams = LayoutParams(
-                LayoutParams.MATCH_PARENT,
-                (density * 48f).toInt()
+                LayoutParams.WRAP_CONTENT,
+                height
             ).apply { gravity = Gravity.TOP }
             orientation = LinearLayout.HORIZONTAL
         }
 
+        val textColor = ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_enabled)),
+            intArrayOf(
+                ContextCompat.getColor(context, R.color.button_text_disabled),
+                ContextCompat.getColor(context, R.color.ink_dark)
+            )
+        )
+
         /** One toolbar button: shares the row width, stays on a single line. */
-        fun button(text: String, onClick: (MaterialButton) -> Unit): MaterialButton {
-            val hPad = (density * 4f).toInt() // smaller horizontal padding than the Material default
-            return MaterialButton(context).apply {
+        fun button(text: String, onClick: (Button) -> Unit): Button {
+            val hPad = resources.getDimension(R.dimen.toolbar_button_padding_horizontal).toInt()
+            val minWidth = resources.getDimension(R.dimen.toolbar_button_min_width).toInt()
+            return Button(context).apply {
                 this.text = text
-                layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT).apply {
                     weight = 1f
                 }
+                minHeight = height
                 setSingleLine(true)
+                setEllipsize(android.text.TextUtils.TruncateAt.END)
+                setAllCaps(false)
                 setPadding(hPad, 0, hPad, 0)
-                minWidth = 0 // let the button shrink below its default minimum on narrow screens
+                this.minWidth = minWidth
+                // Quiet style: ripple over a transparent fill. The active tool
+                // button gets a tonal ripple background in refreshToolbar().
+                setBackgroundResource(R.drawable.button_ripple)
+                setTextColor(textColor)
                 setOnClickListener { onClick(this) }
             }
         }
 
-        undoButton = button("Undo") { _ ->
+        undoButton = button(context.getString(R.string.toolbar_undo)) { _ ->
             val changed = renderer.undo()
             if (changed.isNotEmpty()) {
                 invalidateChanged(*changed.toTypedArray())
@@ -165,7 +207,7 @@ class PageView @JvmOverloads constructor(
                 scheduleAutosave()
             }
         }
-        redoButton = button("Redo") { _ ->
+        redoButton = button(context.getString(R.string.toolbar_redo)) { _ ->
             val restored = renderer.redo()
             if (restored.isNotEmpty()) {
                 invalidateChanged(*restored.toTypedArray())
@@ -173,13 +215,13 @@ class PageView @JvmOverloads constructor(
                 scheduleAutosave()
             }
         }
-        val mode = button("Pen") { b ->
+        modeButton = button(context.getString(R.string.toolbar_pen)) { b ->
             eraserMode = !eraserMode
-            b.text = if (eraserMode) "Eraser" else "Pen"
+            b.text = if (eraserMode) context.getString(R.string.toolbar_eraser) else context.getString(R.string.toolbar_pen)
             canvas.eraserMode = eraserMode
             refreshToolbar()
         }
-        val clear = button("Clear") { _ ->
+        val clear = button(context.getString(R.string.toolbar_clear)) { _ ->
             renderer.clear()
             liveView.clearLiveStroke()
             tracker.reset()
@@ -192,25 +234,49 @@ class PageView @JvmOverloads constructor(
             refreshToolbar()
             scheduleAutosave()
         }
-        val copy = button("Copy") { _ ->
-            // A click copies the results JSON. Long-press behavior is unchanged
-            // (none registered here; the system default long-press on a button
-            // does not copy, so this matches today's behavior).
+        val copy = button(context.getString(R.string.toolbar_copy)) { _ ->
+            // A normal tap copies the results JSON. Long-press toggles the
+            // measurement overlay (registered below).
             results.copy()
+        }
+
+        // Long-press on Copy toggles the measurement overlay (in-memory only).
+        copy.setOnLongClickListener {
+            showMetrics = !showMetrics
+            canvas.showMetrics = showMetrics
+            canvas.invalidate()
+            true
         }
 
         row.addView(undoButton)
         row.addView(redoButton)
-        row.addView(mode)
+        row.addView(modeButton)
         row.addView(clear)
         row.addView(copy)
-        return row
+
+        val scroll = HorizontalScrollView(context).apply {
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, height)
+            setBackgroundResource(R.drawable.toolbar_background)
+            addView(row)
+            // Fill the viewport so the five weighted buttons span the screen
+            // width; the row scrolls only when the buttons cannot fit at their
+            // minimum width.
+            isFillViewport = true
+        }
+        return scroll
     }
 
-    /** Re-evaluates the enabled state of Undo/Redo after a history change. */
+    /** Re-evaluates the enabled state and active-tool styling of the toolbar buttons. */
     private fun refreshToolbar() {
         undoButton.isEnabled = renderer.canUndo
         redoButton.isEnabled = renderer.canRedo
+        // The Pen/Eraser button shows the current tool. While the eraser is on
+        // it gets a tonal background; otherwise it is a plain quiet button.
+        val active = eraserMode
+        // The active-tool tonal background keeps the button ripple.
+        modeButton.setBackgroundResource(
+            if (active) R.drawable.button_ripple_active else R.drawable.button_ripple
+        )
     }
 
     /**

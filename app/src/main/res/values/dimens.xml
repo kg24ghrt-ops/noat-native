@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="toolbar_height">48dp</dimen>
+    <dimen name="toolbar_divider_height">1dp</dimen>
+    <dimen name="toolbar_button_padding_horizontal">4dp</dimen>
+    <dimen name="toolbar_button_min_width">48dp</dimen>
+    <dimen name="metrics_text_size">14sp</dimen>
+    <dimen name="eraser_radius">10dp</dimen>
+    <dimen name="metrics_pad_start">8dp</dimen>
+    <dimen name="metrics_pad_top">24dp</dimen>
+    <dimen name="metrics_text_pad">4dp</dimen>
+</resources>

@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">noat native</string>
+    <string name="toolbar_undo">Undo</string>
+    <string name="toolbar_redo">Redo</string>
+    <string name="toolbar_pen">Pen</string>
+    <string name="toolbar_eraser">Eraser</string>
+    <string name="toolbar_clear">Clear</string>
+    <string name="toolbar_copy">Copy</string>
+    <string name="results_copied">Results copied</string>
 </resources>

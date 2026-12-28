@@ -1,5 +1,98 @@
 # Changelog
 
+## 1.7.1 (2026-12-28) — Toolbar fixes
+
+### Changed
+- Toolbar row now fills the viewport (`isFillViewport = true`) so the five
+  weighted buttons span the screen width; each button keeps a 48 dp minimum
+  width and the row scrolls only when the buttons cannot fit.
+- Every button draws a bounded ripple (dark ink at about 12 % alpha) over its
+  transparent fill; the active-tool tonal background keeps the ripple.
+- Removed unused resources (`toolbar_button_text_size`, `margin_width`);
+  `results_copied` is now used by the Copy toast instead of a hard-coded string.
+- `PaperRenderer`: capitalised constants moved to a companion object as
+  `private const val`s; the pre-blended `RULING_COLOR` stays an instance val.
+- Patch bump 1.7.0 -> 1.7.1 (`versionCode` default 17 -> 18)
+
+## 1.7.0 (2026-12-28) — Paper + mobile UI polish
+
+### Changed
+- `PaperRenderer`: `RULING_COLOR`, `RULING_THICKNESS_DP` and `MARGIN_COLOR` in one
+  constants block at the top of the class. Ruling is 1 dp (whole pixels,
+  anti-aliasing off), more saturated and pre-blended against the paper
+  (#9CC3E6). Margin line is 1.5 dp (#E57373).
+- `PaperRenderer.draw`: gains a `contentTopPx` parameter (bottom edge of the
+  toolbar including the top inset); ruling lines and the margin line are only
+  drawn below it while the cream fill still covers the whole canvas. Line
+  indices still count from the top of the page.
+- Unit test: `contentTopPx = 300`, spacing 110.8 -> first drawn line index 3;
+  ruling color verified as #9CC3E6.
+- Toolbar: one slim opaque strip pinned below the status bar and display
+  cutout (window insets), solid #EFE6D6 background with a 1 dp divider on the
+  bottom edge; nothing from the page shows through it.
+- Buttons: five equal-width quiet (text/tonal) buttons in dark ink (#2B2B2B),
+  minimum 48 dp touch target, 14 sp text, single line with end ellipsis.
+  Disabled is the same colour at 38% alpha. The Pen/Eraser button shows the
+  current tool and gets a tonal background while the eraser is on; Clear keeps
+  the same weight (no red).
+- Gesture bars: bottom navigation/gesture inset respected; paper stays
+  edge to edge.
+- Measurement overlay: hidden by default; long-press on Copy toggles it
+  (in-memory only); Copy tap still copies the results.
+- Large font scale / landscape: if the five labels do not fit, the toolbar
+  scrolls horizontally (HorizontalScrollView) instead of shrinking the text.
+- All colours in `colors.xml` and all sizes in `dimens.xml`; no hard-coded hex
+  or dp in Kotlin except the `PaperRenderer` constants block.
+- Version bump 1.6.2 -> 1.7.0 (`versionCode` default 16 -> 17)
+
+## 1.6.2 (2026-12-28) — Paper rendering edge-case fix
+
+### Fixed
+- `PaperRenderer.drawRuledLines`: widens the clip by 1 px before computing the
+  first/last ruled-line index so a 1 px line right at the clip edge is never culled.
+- `PaperRenderer.drawMarginLine`: skips the margin line only when its x plus
+  1 px is left of the clip or minus 1 px is right of it.
+- Added unit test: with spacing 100, a clip of top=101/bottom=150 keeps line 1
+  (y=100) after widening, while a clip of top=103/bottom=150 does not.
+
+### Changed
+- Version bump 1.6.1 -> 1.6.2 (`versionCode` default 15 -> 16)
+
+## 1.6.1 (2026-12-28) — Paper rendering refinements
+
+### Changed
+- `PaperRenderer`: line spacing now derives from `DisplayMetrics.ydpi` (px =
+  7 * ydpi / 25.4, falling back to density * 160) via the pure `ruledLineSpacing`
+  function instead of density-scaled 7 mm.
+- `PaperRenderer.draw()`: gets the canvas clip bounds once and draws only the
+  ruled lines whose y falls inside it, with the first/last line index computed
+  arithmetically (`firstLineIndex` / `lastLineIndex`, pure) — no loop over all
+  lines. The margin line is skipped when the clip does not contain its x.
+- Ruling color is pre-blended over the paper color (`blendRulingOverPaper`,
+  pure) so the line paint is opaque; horizontal lines have anti-aliasing off
+  and their y aligned to whole pixels.
+- Single `paper_color` constant (`#F8F1E6`) in `colors.xml`, read from
+  resources by `PaperRenderer` (via its constructor) and `PageView`.
+- Version bump 1.6.0 -> 1.6.1 (`versionCode` default 14 -> 15)
+
+## 1.6.0 (2026-12-28) — Notebook paper background (B5 ruled lines)
+
+### Added
+- `PaperRenderer`: procedural notebook-paper background — warm cream fill,
+  light-blue horizontal ruling with B5-style (7 mm) line spacing scaled by
+  screen density, and a red vertical margin line. No bitmap assets; draws in
+  the page's local coordinate space alongside the ink (rule 1).
+- `InkCanvasView`: draws the paper background via `PaperRenderer` instead of
+  a solid fill; the paper is retained in the view's display list between
+  invalidations so only the live-stroke view is redrawn during touch.
+- Page background color updated to match the paper so edge-to-edge inset
+  areas (status bar, navigation bar) continue the paper look.
+
+### Changed
+- `colors.xml`: `off_white` is now `#F8F1E6` (paper cream).
+- `PageView`: edge-to-edge background set to the paper color.
+- Version bump 1.5.2 -> 1.6.0 (`versionCode` default 13 -> 14)
+
 ## 1.5.2 (2026-12-28) — Pure bounds helper and test cleanup
 
 ### Changed

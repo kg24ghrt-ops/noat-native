@@ -202,8 +202,13 @@ class CanvasStrokeRenderer : StrokeRenderer {
      * page as saved.
      */
     override fun loadPage(strokes: List<StrokeData>) {
+        // .noat stores only the simplified points, so raw == kept for loaded strokes.
+        pointCountRawTotal = 0
+        pointCountKeptTotal = 0
         val geometry = strokes.map { s ->
             val pts = s.points.map { PointF(it.x, it.y) }
+            pointCountRawTotal += pts.size
+            pointCountKeptTotal += pts.size
             finishedGeometry(pts, s.color, s.width, pts.size, pts.size)
         }
         store.replaceWith(geometry)
