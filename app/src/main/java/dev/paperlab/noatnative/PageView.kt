@@ -16,7 +16,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
-import java.util.concurrent.Executors
 
 /**
  * The page view: a fill-the-screen drawing surface with edge-to-edge window-inset
@@ -45,6 +44,9 @@ class PageView @JvmOverloads constructor(
 
     /** "Copy results" clipboard builder. */
     private val results = ResultsCopier(context, tracker, renderer)
+
+    /** Off-thread page save + debounced autosave (snapshot on main, encode/write off-thread). */
+    private val saver = PageSaver(context, renderer, results)
 
     /** Pure page <-> screen transform. Owned here, applied to both child views. */
     private val transform = ViewTransform()
@@ -349,40 +351,16 @@ class PageView @JvmOverloads constructor(
 
     /** Saves the page if dirty, off the UI thread. */
     fun savePageIfDirty() {
-        if (!renderer.isDirty) return
-        val snapshot = renderer.snapshotPage()
-        val rev = renderer.revision
-        saveExecutor.execute {
-            val encodeStart = SystemClock.uptimeMillis()
-            val bytes = PageFile.encode(snapshot.strokes, snapshot.texts)
-            val encodeMs = SystemClock.uptimeMillis() - encodeStart
-            val writeStart = SystemClock.uptimeMillis()
-            val saved = PageStorage.save(context, bytes)
-            val writeMs = SystemClock.uptimeMillis() - writeStart
-            val saveMs = SystemClock.uptimeMillis() - encodeStart
-            mainHandler.post {
-                if (saved) {
-                    renderer.markSavedIfRevision(rev)
-                    results.onSave(saveMs, encodeMs, writeMs, bytes.size.toLong())
-                } else {
-                    results.onSave(saveMs, encodeMs, writeMs, -1)
-                }
-            }
-        }
+        saver.saveIfDirty()
     }
 
     fun cancelAutosave() {
-        mainHandler.removeCallbacks(autosaveRunnable)
+        saver.cancelPending()
     }
 
     internal fun scheduleAutosave() {
-        mainHandler.removeCallbacks(autosaveRunnable)
-        mainHandler.postDelayed(autosaveRunnable, AUTOSAVE_DELAY_MS)
+        saver.schedule()
     }
-
-    private val autosaveRunnable = Runnable { savePageIfDirty() }
-    private val saveExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "page-save").apply { isDaemon = true } }
-    private val mainHandler = Handler(Looper.getMainLooper())
 
     private fun startFrameMetrics() {
         val window = (context as Activity).window
@@ -403,5 +381,3 @@ class PageView @JvmOverloads constructor(
         }, Handler(Looper.getMainLooper()))
     }
 }
-
-const val AUTOSAVE_DELAY_MS: Long = 3000
