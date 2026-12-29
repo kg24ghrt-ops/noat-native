@@ -2,13 +2,11 @@ package dev.paperlab.noatnative
 
 import android.app.Activity
 import android.content.Context
-import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.Window
 import android.view.Window.OnFrameMetricsAvailableListener
@@ -18,23 +16,20 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
-import dev.paperlab.noatnative.ViewTransform
-import dev.paperlab.noatnative.dpToPageUnits
 import java.util.concurrent.Executors
 
 /**
- * The page view: a fill-the-screen drawing surface with deliberate window-inset
- * handling (targetSdk 36 edge-to-edge), live + finished ink, pinch zoom / pan,
- * and the toolbar.
+ * The page view: a fill-the-screen drawing surface with edge-to-edge window-inset
+ * handling, live + finished ink, pinch zoom / pan, and the toolbar.
  *
- * Coordinate space: page space (B5 sheet points). Screen pixels only exist
- * inside [ViewTransform]. Touch coordinates are converted from view space to
- * page space after subtracting the page padding so ink lands under the finger.
+ * Coordinate space: page space (B5 sheet points); screen pixels only exist inside
+ * [ViewTransform]. Touch is converted from view space to page space after
+ * subtracting the page padding so ink lands under the finger.
  *
- * The view holds a [canvas] (finished strokes) and a [liveView] (live stroke)
- * as children, plus a [PageToolbar] at the top. All touch is handled by
- * [PageTouchController], which runs an explicit IDLE / SINGLE / MULTI state
- * machine.
+ * Children: [canvas] (finished strokes), [liveView] (live stroke) and a
+ * [PageToolbar] on top. [onInterceptTouchEvent] routes touch: a gesture starting
+ * on the toolbar belongs to the toolbar; every other gesture goes to
+ * [PageTouchController] (IDLE / SINGLE / MULTI state machine).
  */
 class PageView @JvmOverloads constructor(
     context: Context,
@@ -59,6 +54,9 @@ class PageView @JvmOverloads constructor(
 
     /** Whether the eraser tool is currently active. */
     private var eraserMode = false
+
+    /** Whether the measurement overlay is drawn (toggled by long-pressing Copy). */
+    private var showMetrics = false
 
     /** Bottom edge of the toolbar overlay, in view pixels (contentTop for the sheet). */
     private var toolbarBottom = 0
@@ -87,6 +85,9 @@ class PageView @JvmOverloads constructor(
     /** Touch / gesture state machine. */
     private lateinit var touchController: PageTouchController
 
+    /** True while a gesture started on the toolbar; the toolbar gets every event until UP/CANCEL. */
+    private var toolbarGesture = false
+
     /** Gallery save request code forwarded to [MainActivity]. */
     companion object {
         const val GALLERY_SAVE_REQUEST_CODE: Int = 1001
@@ -102,10 +103,8 @@ class PageView @JvmOverloads constructor(
         addView(canvas)
         addView(liveView)
 
-        val h = resources.getDimension(R.dimen.toolbar_height).toInt()
-        toolbarBottom = h
+        toolbarBottom = resources.getDimension(R.dimen.toolbar_height).toInt()
         canvas.toolbarBottom = toolbarBottom
-        canvas.showMetrics = false
 
         toolbar = PageToolbar(
             context,
@@ -142,6 +141,11 @@ class PageView @JvmOverloads constructor(
             },
             onCopy = {
                 results.copy()
+            },
+            onCopyLongPress = {
+                showMetrics = !showMetrics
+                canvas.showMetrics = showMetrics
+                canvas.invalidate()
             },
             onSaveGallery = {
                 val bm = canvas.renderPageBitmap(EXPORT_DPI)
@@ -190,9 +194,8 @@ class PageView @JvmOverloads constructor(
             setPadding(bars.left, bars.top, bars.right, bars.bottom)
             touchController.paddingLeft = bars.left
             touchController.paddingTop = bars.top
-            // The first onSizeChanged can run before insets set the padding,
-            // so fitWidth may have used the wrong viewport. Re-fit or clamp
-            // now that the real padding is known.
+            // The first onSizeChanged can run before insets set the padding, so
+            // fitWidth may have used the wrong viewport. Re-fit or clamp now.
             refitOrClamp()
             if (!frameMetricsStarted) {
                 frameMetricsStarted = true
@@ -202,26 +205,22 @@ class PageView @JvmOverloads constructor(
         }
     }
 
-    /** True while a gesture started on the toolbar; the toolbar gets every event until UP/CANCEL. */
-    private var toolbarGesture = false
-
-    /** Consumes all touch events; children do not get a chance unless the gesture started on the toolbar. */
+    /**
+     * A gesture starting inside the toolbar's bounds belongs to the toolbar for
+     * its whole duration (including UP/CANCEL, so a click completes); every other
+     * gesture is intercepted for [onTouchEvent]. Decided once on ACTION_DOWN.
+     */
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
-        when (action) {
-            MotionEvent.ACTION_DOWN -> {
-                // Decide once per gesture whether the touch started inside the toolbar's bounds,
-                // so toolbar buttons and horizontal scrolling receive every event until UP/CANCEL.
-                toolbarGesture = event.x >= toolbar.left && event.x <= toolbar.right
-                    && event.y >= toolbar.top && event.y <= toolbar.bottom
-                return !toolbarGesture
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                toolbarGesture = false
-                return true
-            }
-            else -> return !toolbarGesture
+        if (action == MotionEvent.ACTION_DOWN) {
+            toolbarGesture = event.x >= toolbar.left && event.x <= toolbar.right &&
+                event.y >= toolbar.top && event.y <= toolbar.bottom
         }
+        val intercept = !toolbarGesture
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            toolbarGesture = false
+        }
+        return intercept
     }
 
     /** Delegates touch to the gesture state machine. */
@@ -231,8 +230,8 @@ class PageView @JvmOverloads constructor(
 
     /**
      * Called after the view is measured. On the first size with a non-empty
-     * viewport, fit the sheet to the viewport width ([fitWidth]). On later
-     * sizes, only re-clamp ([clamp]) so the user's zoom/pan is not reset.
+     * viewport, fit the sheet to the viewport width; on later sizes, only
+     * re-clamp so the user's zoom/pan is not reset (see [refitOrClamp]).
      */
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
@@ -240,10 +239,9 @@ class PageView @JvmOverloads constructor(
     }
 
     /**
-     * Re-fits or clamps the sheet to the current viewport. On the first
-     * non-empty viewport, fitWidth is applied. Later changes re-fit if the
-     * user has not touched the sheet (so the sheet adapts to new insets /
-     * rotation), otherwise clamp preserves the user's zoom/pan.
+     * Re-fits or clamps the sheet to the current viewport: fitWidth on the first
+     * non-empty viewport, then re-fit if the user has not transformed (adapts to
+     * insets/rotation) or clamp to preserve the user's zoom/pan.
      */
     private fun refitOrClamp() {
         val vpW = viewportWidth.toFloat()
@@ -275,17 +273,10 @@ class PageView @JvmOverloads constructor(
     }
 
     /**
-     * Zooms around [zoomX]/[zoomY] (the PREVIOUS focal point) by [factor],
-     * then pans by [panX]/[panY] (current focal minus previous focal), then
-     * clamps to the viewport and applies. Used by the two-finger gesture.
+     * Zooms around [zoomX]/[zoomY] (the PREVIOUS focal point) by [factor], pans by
+     * [panX]/[panY] (current minus previous focal), clamps, and applies. Two fingers.
      */
-    internal fun zoomAndPan(
-        zoomX: Float,
-        zoomY: Float,
-        panX: Float,
-        panY: Float,
-        factor: Float
-    ) {
+    internal fun zoomAndPan(zoomX: Float, zoomY: Float, panX: Float, panY: Float, factor: Float) {
         transform.zoomAround(zoomX, zoomY, factor)
         transform.panBy(panX, panY)
         transform.clamp(viewportWidth.toFloat(), viewportHeight.toFloat(), toolbarBottom.toFloat())
@@ -320,11 +311,8 @@ class PageView @JvmOverloads constructor(
     }
 
     private fun toastGallery(success: Boolean) {
-        Toast.makeText(
-            context,
-            context.getString(if (success) R.string.gallery_saved else R.string.gallery_save_failed),
-            Toast.LENGTH_SHORT
-        ).show()
+        val msg = context.getString(if (success) R.string.gallery_saved else R.string.gallery_save_failed)
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
     }
 
     fun onGallerySavePermissionResult(granted: Boolean) {
@@ -332,10 +320,9 @@ class PageView @JvmOverloads constructor(
     }
 
     /**
-     * Loads the saved page exactly once (before the first draw). Decodes the
-     * file and rebuilds the finished strokes. Does not apply fitWidth: that
-     * happens on the first [onSizeChanged] when the viewport is non-empty.
-     * An invalid or v1 page is renamed to page.noat.bad via quarantine.
+     * Loads the saved page exactly once (before the first draw). Does not apply
+     * fitWidth: that happens on the first [onSizeChanged] when the viewport is
+     * non-empty. An invalid or v1 page is renamed to page.noat.bad via quarantine.
      */
     fun loadPage() {
         val start = SystemClock.uptimeMillis()
@@ -377,15 +364,14 @@ class PageView @JvmOverloads constructor(
     }
 
     fun cancelAutosave() {
-        autosaveHandler.removeCallbacks(autosaveRunnable)
+        mainHandler.removeCallbacks(autosaveRunnable)
     }
 
     internal fun scheduleAutosave() {
-        autosaveHandler.removeCallbacks(autosaveRunnable)
-        autosaveHandler.postDelayed(autosaveRunnable, AUTOSAVE_DELAY_MS)
+        mainHandler.removeCallbacks(autosaveRunnable)
+        mainHandler.postDelayed(autosaveRunnable, AUTOSAVE_DELAY_MS)
     }
 
-    private val autosaveHandler = Handler(Looper.getMainLooper())
     private val autosaveRunnable = Runnable { savePageIfDirty() }
     private val saveExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "page-save").apply { isDaemon = true } }
     private val mainHandler = Handler(Looper.getMainLooper())

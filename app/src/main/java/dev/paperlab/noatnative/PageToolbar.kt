@@ -25,6 +25,7 @@ class PageToolbar @JvmOverloads constructor(
     private val onModeToggle: () -> Unit = {},
     private val onClear: () -> Unit = {},
     private val onCopy: () -> Unit = {},
+    private val onCopyLongPress: () -> Unit = {},
     private val onSaveGallery: () -> Unit = {}
 ) : HorizontalScrollView(context, attrs, defStyleAttr) {
 
@@ -66,7 +67,10 @@ class PageToolbar @JvmOverloads constructor(
         modeButton = button(context.getString(R.string.toolbar_pen)) { _ -> onModeToggle() }
         val clearButton = button(context.getString(R.string.toolbar_clear)) { onClear() }
         val copyButton = button(context.getString(R.string.toolbar_copy)) { onCopy() }
-        copyButton.setOnLongClickListener { onCopyLongClick() }
+        copyButton.setOnLongClickListener {
+            onCopyLongPress()
+            true
+        }
         val saveButton = button(context.getString(R.string.toolbar_save_gallery)) { onSaveGallery() }
 
         row.addView(undoButton)
@@ -94,11 +98,6 @@ class PageToolbar @JvmOverloads constructor(
             setTextColor(textColors)
             setOnClickListener { onClick(this) }
         }
-    }
-
-    private fun onCopyLongClick(): Boolean {
-        onCopy()
-        return true
     }
 
     /** Enables/disables the Undo button. */

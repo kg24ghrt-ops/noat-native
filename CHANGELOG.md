@@ -30,6 +30,19 @@
   descriptive names) and KDocs in `PageView`; extracted the toolbar into
   `PageToolbar.kt` and touch handling into `PageTouchController.kt`; removed
   unused imports.
+- Touch/history regressions: restored `canvas.onHistoryChanged` (refreshes the
+  toolbar and is the single autosave trigger after drawing/erasing, so Undo/Redo
+  enable); tracked an `active` flag so an off-sheet ACTION_DOWN no longer draws a
+  ghost line from the page corner and a stroke that ends off the sheet is always
+  committed; re-fit/clamp in the insets listener once padding is applied;
+  zoom+pan now zooms around the previous focal point and pans by the focal delta.
+- Fixed dead toolbar buttons: `onInterceptTouchEvent` was intercepting
+  ACTION_UP/CANCEL, stealing the UP from the toolbar's buttons so `performClick`
+  never fired. A gesture starting on the toolbar is now left to the toolbar for
+  its whole duration (including UP/CANCEL); every other gesture is intercepted
+  for drawing.
+- Restored the Copy long-press metrics-overlay toggle, dropped by the toolbar
+  extraction.
 
 ### Added
 - Unit tests: `ViewTransform` clamp (min/max scale, pan limits both axes, sheet
