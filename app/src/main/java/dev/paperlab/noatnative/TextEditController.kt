@@ -199,11 +199,11 @@ class TextEditController(
     }
 
     /**
-     * TEXT-tool tap on the sheet: edit the topmost item whose bounds
-     * (expanded 6 pt) contain the tap, otherwise start a NEW item at the
-     * clamped tap position (x in [TEXT_MIN_X_PT, PAGE_WIDTH - 40], line =
-     * the rule below the tap). Any open edit is committed first; tapping the
-     * item being edited keeps the session open.
+     * TEXT-tool tap on the sheet: edit the topmost item on the tapped ruled
+     * line that is on the same side of the margin line as the tap (margin
+     * strip `x < MARGIN_X_PT` vs body `x >= MARGIN_X_PT`); otherwise start a
+     * NEW item at (`newTextX(x)`, the rule below the tap). Any open edit is
+     * committed first; tapping the item being edited keeps the session open.
      */
     fun handleTextTap(x: Float, y: Float) {
         val target = textTapTarget(renderer.textItems, x, y)
@@ -212,7 +212,7 @@ class TextEditController(
         if (target != null) {
             beginEdit(isNew = false, x = target.x, lineIndex = target.lineIndex, original = target)
         } else {
-            beginEdit(isNew = true, x = clampTextX(x), lineIndex = lineIndexForTap(y), original = null)
+            beginEdit(isNew = true, x = newTextX(x), lineIndex = lineIndexForTap(y), original = null)
         }
     }
 

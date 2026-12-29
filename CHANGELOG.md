@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.9.1 (2026-12-29) — Typed text: full-line body width, margin-strip items
+
+### Changed
+- A new text item starts at `TEXT_START_X_PT` (`MARGIN_X_PT + 4` ≈ 35 pt,
+  just inside the red margin line) for body taps and at
+  `TEXT_MARGIN_START_X_PT` (6 pt, the margin strip) for margin taps
+  (`newTextX`); the tapped-x clamp (`clampTextX` / `TEXT_MIN_X_PT` /
+  `TEXT_X_RIGHT_RESERVE_PT`) is removed. Wrap width stays
+  `PAGE_WIDTH - TEXT_WIDTH_INSET_PT - x` for both kinds, with the inset
+  reduced 12 -> 8 pt, so a margin item may run across the red line — that
+  is intended, it is not wrapped at the margin.
+- Tap targeting is by line band: a tap on ruled line L edits the topmost
+  item on the same side of the margin line as the tap whose wrapped lines
+  cover L (`textTapTarget`), so a margin note and a body item can share one
+  rule as two separate items. Tapping the item already being edited keeps
+  the session; eraser hit-testing is unchanged (per-line text bounds).
+- Saved items keep their stored x and are re-laid out at load with the new
+  width (no file-format change).
+- Version bump: `versionCode` 23, `versionName` 1.9.1.
+
 ## 1.9.0 (2026-12-29) — Typed text on the page
 
 ### Added

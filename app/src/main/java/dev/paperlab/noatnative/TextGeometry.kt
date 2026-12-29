@@ -23,10 +23,13 @@ fun lastRuledLineIndex(): Int = floor(PAGE_HEIGHT / RULING_SPACING_PT).toInt()
 fun baselineY(lineIndex: Int): Float = lineIndex * RULING_SPACING_PT - BASELINE_LIFT_PT
 
 /**
- * Clamps the x of a NEW text item to `[TEXT_MIN_X_PT, PAGE_WIDTH -
- * TEXT_X_RIGHT_RESERVE_PT]`. Pure.
+ * The x of a NEW text item: it depends only on which side of the margin
+ * line the tap landed — [TEXT_MARGIN_START_X_PT] for a tap in the margin
+ * strip (`tapX < MARGIN_X_PT`), [TEXT_START_X_PT] otherwise (body,
+ * including exactly on the line). Pure.
  */
-fun clampTextX(x: Float): Float = x.coerceIn(TEXT_MIN_X_PT, PAGE_WIDTH - TEXT_X_RIGHT_RESERVE_PT)
+fun newTextX(tapX: Float): Float =
+    if (tapX < MARGIN_X_PT) TEXT_MARGIN_START_X_PT else TEXT_START_X_PT
 
 /** Clamps a ruled-line index to the valid range. Pure. */
 fun clampLineIndex(lineIndex: Int): Int =
@@ -102,24 +105,25 @@ fun textItemHitsCircle(item: TextItem, cx: Float, cy: Float, r: Float): Boolean 
     return false
 }
 
-/** Expansion applied to an item's bounds when testing a TEXT-tool tap. */
-const val TEXT_TAP_EXPAND_PT: Float = 6f
-
 /**
- * Topmost-first lookup of the text item whose bounds (expanded by
- * [TEXT_TAP_EXPAND_PT] on all sides) contains the tap point (page units).
- * Later items are drawn on top, so the list is scanned in reverse. Returns
- * null when no item contains the tap. Pure.
+ * Topmost-first lookup of the text item on the tapped ruled line
+ * ([lineIndexForTap] of tapY) that is on the same side of the margin line
+ * as the tap: `tapX < MARGIN_X_PT` matches only items with `x < MARGIN_X_PT`
+ * (margin strip), `tapX >= MARGIN_X_PT` matches only items with
+ * `x >= MARGIN_X_PT` (body). An item matches when the line lies within its
+ * wrapped lines (`lineIndex` .. `lineIndex + lineCount - 1`), so a margin
+ * note and a body item can share one ruled line as two separate items.
+ * Later items are drawn on top, so the list is scanned in reverse.
+ * Returns null when no item matches. Pure.
  */
-fun textTapTarget(items: List<TextItem>, x: Float, y: Float): TextItem? {
+fun textTapTarget(items: List<TextItem>, tapX: Float, tapY: Float): TextItem? {
+    val line = lineIndexForTap(tapY)
+    val marginSide = tapX < MARGIN_X_PT
     for (i in items.indices.reversed()) {
         val item = items[i]
-        val b = item.layout?.totalBounds ?: continue
-        if (x >= b.minX - TEXT_TAP_EXPAND_PT && x <= b.maxX + TEXT_TAP_EXPAND_PT &&
-            y >= b.minY - TEXT_TAP_EXPAND_PT && y <= b.maxY + TEXT_TAP_EXPAND_PT
-        ) {
-            return item
-        }
+        val layout = item.layout ?: continue
+        if (marginSide != (item.x < MARGIN_X_PT)) continue
+        if (line in item.lineIndex..item.lineIndex + layout.lines.size - 1) return item
     }
     return null
 }

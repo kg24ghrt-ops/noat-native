@@ -80,7 +80,7 @@ this PR.
 - M1 — page+ink+measurement: done (PR #2).
 - M2 — undo/redo/eraser: done (PR #6).
 - M3 — save/load: done. `.noat` file format (docs/FORMAT.md), PageFile (pure Kotlin encode/decode, never throws), PageStorage (atomic temp-file + rename with fsync), dirty-flag save on `onStop`, load before first draw (no empty-page flash), Clear marks dirty; Copy results gains saveMs/loadMs/fileBytes; debounced autosave 3s after last change; corrupt page.noat renamed to page.noat.bad; undo/redo mark dirty; load once in PageView.init (not on onStart).
-- M4 — typed text: done (this PR). TEXT tool (tap to write/edit on the rules), one linear history over strokes AND text (add/replace/erase text), eraser hits text, `.noat` format v3 (text section after the strokes; v2 still readable, v1 rejected), shared screen/export draw path, keyboard-aware editing. No bitmap caches, no Rust.
+- M4 — typed text: done (this PR). TEXT tool (tap to write/edit on the rules), one linear history over strokes AND text (add/replace/erase text), eraser hits text, `.noat` format v3 (text section after the strokes; v2 still readable, v1 rejected), shared screen/export draw path, keyboard-aware editing. Body items start at `TEXT_START_X_PT` (just inside the red margin line, `MARGIN_X_PT + 4`); margin-strip items start at `TEXT_MARGIN_START_X_PT`; tap targeting is by line band on the same side of the margin line, so a margin note and a body item can share one rule. No bitmap caches, no Rust.
 - Rust: only later if a measured need appears (rule 6). No Rust in this PR.
 
 ## Invariants

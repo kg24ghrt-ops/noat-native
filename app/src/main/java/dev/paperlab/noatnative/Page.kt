@@ -41,19 +41,19 @@ const val TEXT_SIZE_PT: Float = 12f
 const val BASELINE_LIFT_PT: Float = 2.5f
 
 /**
+ * Left edge of body text in page units: just inside the margin line,
+ * `MARGIN_X_PT + 4` (about 35 pt).
+ */
+const val TEXT_START_X_PT: Float = MARGIN_X_PT + 4f
+
+/** Left edge of a margin-strip text item in page units. */
+const val TEXT_MARGIN_START_X_PT: Float = 6f
+
+/**
  * Right inset of the text area in page units: a text item at x wraps at
  * width `PAGE_WIDTH - TEXT_WIDTH_INSET_PT - x`.
  */
-const val TEXT_WIDTH_INSET_PT: Float = 12f
-
-/** Minimum x of a new text item (page units). */
-const val TEXT_MIN_X_PT: Float = 8f
-
-/**
- * Right reserve for a new text item: the largest x of a new text item is
- * `PAGE_WIDTH - TEXT_X_RIGHT_RESERVE_PT` (page units).
- */
-const val TEXT_X_RIGHT_RESERVE_PT: Float = 40f
+const val TEXT_WIDTH_INSET_PT: Float = 8f
 
 /**
  * Maximum characters of one text item accepted from the keyboard

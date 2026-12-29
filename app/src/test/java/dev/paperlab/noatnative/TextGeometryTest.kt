@@ -42,12 +42,24 @@ public class TextGeometryTest {
     // --- clamps and tap-to-line mapping ---
 
     @Test
-    public fun clampTextXBoundsToValidRange() {
-        assertEquals(TEXT_MIN_X_PT, clampTextX(-100f), 0.0001f)
-        assertEquals(TEXT_MIN_X_PT, clampTextX(0f), 0.0001f)
-        assertEquals(PAGE_WIDTH - TEXT_X_RIGHT_RESERVE_PT, clampTextX(PAGE_WIDTH), 0.0001f)
-        assertEquals(PAGE_WIDTH - TEXT_X_RIGHT_RESERVE_PT, clampTextX(10000f), 0.0001f)
-        assertEquals(100f, clampTextX(100f), 0.0001f)
+    public fun newTextXMarginStrip() {
+        assertEquals(TEXT_MARGIN_START_X_PT, newTextX(-100f), 0.0001f)
+        assertEquals(TEXT_MARGIN_START_X_PT, newTextX(0f), 0.0001f)
+        assertEquals(TEXT_MARGIN_START_X_PT, newTextX(MARGIN_X_PT - 1f), 0.0001f)
+    }
+
+    @Test
+    public fun newTextXBody() {
+        // Exactly on the margin line counts as body.
+        assertEquals(TEXT_START_X_PT, newTextX(MARGIN_X_PT), 0.0001f)
+        assertEquals(TEXT_START_X_PT, newTextX(100f), 0.0001f)
+        assertEquals(TEXT_START_X_PT, newTextX(PAGE_WIDTH), 0.0001f)
+    }
+
+    @Test
+    public fun newTextXStartValues() {
+        assertEquals(6f, TEXT_MARGIN_START_X_PT, 0.0001f)
+        assertEquals(MARGIN_X_PT + 4f, TEXT_START_X_PT, 0.0001f)
     }
 
     @Test
@@ -147,38 +159,80 @@ public class TextGeometryTest {
         assertFalse(textItemHitsCircle(item, 10f, 50f, 100f))
     }
 
-    // --- tap target lookup ---
+    // --- tap target lookup (line band, same side of the margin line) ---
 
-    @Test
-    public fun textTapTargetFindsItemAndExpandsBounds() {
-        val a = itemWithLines(TextBounds(0f, 0f, 100f, 12f))
-        val far = itemWithLines(TextBounds(300f, 300f, 400f, 312f))
-        val items = listOf(a, far)
-        assertEquals(a, textTapTarget(items, 50f, 5f))
-        // Expanded by 6 pt on all sides.
-        assertEquals(a, textTapTarget(items, 105f, 5f))
-        assertEquals(a, textTapTarget(items, -5f, 5f))
-        assertEquals(a, textTapTarget(items, 50f, 17.5f))
-        assertNull(textTapTarget(items, 107f, 5f))
-        assertNull(textTapTarget(items, 50f, 19f))
+    private fun linedItem(text: String, x: Float, lineIndex: Int, lineCount: Int): TextItem {
+        val item = TextItem(text, x, lineIndex)
+        val lines = (0 until lineCount).map { n ->
+            TextLine(0, 1, TextBounds(x, baselineY(lineIndex + n), x + 10f, baselineY(lineIndex + n) + 12f))
+        }
+        item.layout = TextLayout(lines, unionBounds(lines.map { it.bounds })!!)
+        return item
     }
 
     @Test
-    public fun textTapTargetPrefersTopmostItem() {
-        val bottom = itemWithLines(TextBounds(0f, 0f, 100f, 12f))
-        val top = itemWithLines(TextBounds(0f, 5f, 100f, 17f))
-        // Both contain (50, 8): the later item is drawn on top.
-        assertEquals(top, textTapTarget(listOf(bottom, top), 50f, 8f))
-        // Same list reversed: now `bottom` is the later (topmost) item.
-        assertEquals(bottom, textTapTarget(listOf(top, bottom), 50f, 8f))
+    public fun textTapTargetFindsItemOnTappedLine() {
+        val a = linedItem("short body item", TEXT_START_X_PT, 5, 1)
+        // Far-right tap on the short item's single line still edits it.
+        assertEquals(a, textTapTarget(listOf(a), PAGE_WIDTH - 10f, baselineY(5)))
+        // Another line does not match.
+        assertNull(textTapTarget(listOf(a), 100f, baselineY(20)))
+    }
+
+    @Test
+    public fun textTapTargetSecondWrappedLineEditsItem() {
+        // A multi-line item covers lines 5, 6, 7; tapping line 6 edits it.
+        val item = linedItem("a much longer item that wraps across several ruled lines", TEXT_START_X_PT, 5, 3)
+        assertEquals(item, textTapTarget(listOf(item), TEXT_START_X_PT + 10f, baselineY(6)))
+    }
+
+    @Test
+    public fun textTapTargetEmptyLineReturnsNull() {
+        assertNull(textTapTarget(emptyList(), 100f, baselineY(10)))
+        val item = linedItem("x", TEXT_START_X_PT, 5, 1)
+        assertNull(textTapTarget(listOf(item), 100f, baselineY(30)))
+    }
+
+    @Test
+    public fun textTapTargetRespectsMarginSide() {
+        val marginItem = linedItem("m", TEXT_MARGIN_START_X_PT, 5, 1) // x = 6 < MARGIN_X_PT
+        val bodyItem = linedItem("b", TEXT_START_X_PT, 5, 1) // x = 35 >= MARGIN_X_PT
+        val y = baselineY(5)
+        val both = listOf(marginItem, bodyItem)
+        // Margin-side tap hits the margin item, not the body item.
+        assertEquals(marginItem, textTapTarget(both, 10f, y))
+        assertNull(textTapTarget(listOf(bodyItem), 10f, y))
+        // Body-side tap hits the body item, not the margin item.
+        assertEquals(bodyItem, textTapTarget(both, 100f, y))
+        assertNull(textTapTarget(listOf(marginItem), 100f, y))
+    }
+
+    @Test
+    public fun textTapTargetTopmostWins() {
+        val bottom = linedItem("bottom", TEXT_START_X_PT, 5, 1)
+        val top = linedItem("top", TEXT_START_X_PT, 5, 1)
+        // Both cover line 5 on the body side: the later item is on top.
+        assertEquals(top, textTapTarget(listOf(bottom, top), 100f, baselineY(5)))
+        assertEquals(bottom, textTapTarget(listOf(top, bottom), 100f, baselineY(5)))
+    }
+
+    @Test
+    public fun textTapTargetClampsToFirstAndLastRuledLine() {
+        val first = linedItem("first", TEXT_START_X_PT, FIRST_RULED_LINE_INDEX, 1)
+        // A tap far above the first ruled line clamps to it.
+        assertEquals(first, textTapTarget(listOf(first), 100f, 0f))
+        val last = linedItem("last", TEXT_START_X_PT, lastRuledLineIndex(), 1)
+        // A tap at the bottom of the sheet clamps to the last ruled line.
+        assertEquals(last, textTapTarget(listOf(last), 100f, PAGE_HEIGHT))
     }
 
     @Test
     public fun textTapTargetSkipsItemsWithoutLayout() {
-        val orphan = TextItem("orphan", 0f, 3)
-        val laid = itemWithLines(TextBounds(0f, 0f, 10f, 10f))
-        assertNull(textTapTarget(listOf(orphan), 5f, 5f))
-        assertEquals(laid, textTapTarget(listOf(orphan, laid), 5f, 5f))
+        val y = baselineY(FIRST_RULED_LINE_INDEX)
+        val orphan = TextItem("orphan", 0f, FIRST_RULED_LINE_INDEX)
+        val laid = linedItem("laid", 0f, FIRST_RULED_LINE_INDEX, 1)
+        assertNull(textTapTarget(listOf(orphan), 5f, y))
+        assertEquals(laid, textTapTarget(listOf(orphan, laid), 5f, y))
     }
 
     // --- bounds union ---
