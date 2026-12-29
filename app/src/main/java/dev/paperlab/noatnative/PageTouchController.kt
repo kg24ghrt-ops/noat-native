@@ -224,7 +224,7 @@ class PageTouchController(
         // the page point under the previous focal ends up under the current focal.
         host.zoomAndPan(
             previous.focalX, previous.focalY,
-            current.focalX, current.focalY,
+            current.focalX - previous.focalX, current.focalY - previous.focalY,
             factor
         )
         prevFocal = current

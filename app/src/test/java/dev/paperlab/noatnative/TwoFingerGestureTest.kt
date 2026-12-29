@@ -53,16 +53,20 @@ public class TwoFingerGestureTest {
 
     @Test
     public fun zoomAroundPreviousFocalThenPanKeepsPagePointUnderCurrentFocal() {
-        // Simulates PageView.zoomAndPan: zoom around the PREVIOUS focal, then
-        // pan by (current - previous). The page point under the previous focal
-        // must end up under the current focal on screen.
+        // Drives the same sequence PageTouchController uses: zoomAround(previousFocal,
+        // factor), then panBy(currentFocal - previousFocal), then clamp. The page
+        // point under the previous focal must end up under the current focal on
+        // screen. The starting transform is chosen so clamp is a no-op (scale and
+        // pan already within limits), isolating the zoom+pan composition.
         val t = ViewTransform()
-        t.fitWidth(2000f, 4000f, 48f)
+        t.scale = 6f
+        t.tx = -200f
+        t.ty = 40f
 
-        val prevFocalX = 600f
-        val prevFocalY = 800f
-        val currFocalX = 700f
-        val currFocalY = 900f
+        val prevFocalX = 300f
+        val prevFocalY = 300f
+        val currFocalX = 400f
+        val currFocalY = 400f
         val factor = 1.5f
 
         // Page point that was under the previous focal.
@@ -70,6 +74,7 @@ public class TwoFingerGestureTest {
 
         t.zoomAround(prevFocalX, prevFocalY, factor)
         t.panBy(currFocalX - prevFocalX, currFocalY - prevFocalY)
+        t.clamp(2000f, 4000f, 48f)
 
         val screenAfter = t.pageToScreen(pagePoint.x, pagePoint.y)
         assertEquals(currFocalX, screenAfter.x, 1f)

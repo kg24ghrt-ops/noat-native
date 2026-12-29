@@ -211,10 +211,10 @@ class PageView @JvmOverloads constructor(
     }
 
     /**
-      * Called after the view is measured. On the first size with a non-empty
-      * viewport, fit the sheet to the viewport width ([fitWidth]). On later
-      * sizes, only re-clamp ([clamp]) so the user's zoom/pan is not reset.
-      */
+     * Called after the view is measured. On the first size with a non-empty
+     * viewport, fit the sheet to the viewport width ([fitWidth]). On later
+     * sizes, only re-clamp ([clamp]) so the user's zoom/pan is not reset.
+     */
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         refitOrClamp()
