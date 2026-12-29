@@ -202,8 +202,27 @@ class PageView @JvmOverloads constructor(
         }
     }
 
-    /** Consumes all touch events; children do not get a chance. */
-    override fun onInterceptTouchEvent(event: MotionEvent): Boolean = true
+    /** True while a gesture started on the toolbar; the toolbar gets every event until UP/CANCEL. */
+    private var toolbarGesture = false
+
+    /** Consumes all touch events; children do not get a chance unless the gesture started on the toolbar. */
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        when (action) {
+            MotionEvent.ACTION_DOWN -> {
+                // Decide once per gesture whether the touch started inside the toolbar's bounds,
+                // so toolbar buttons and horizontal scrolling receive every event until UP/CANCEL.
+                toolbarGesture = event.x >= toolbar.left && event.x <= toolbar.right
+                    && event.y >= toolbar.top && event.y <= toolbar.bottom
+                return !toolbarGesture
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                toolbarGesture = false
+                return true
+            }
+            else -> return !toolbarGesture
+        }
+    }
 
     /** Delegates touch to the gesture state machine. */
     override fun onTouchEvent(event: MotionEvent): Boolean {
