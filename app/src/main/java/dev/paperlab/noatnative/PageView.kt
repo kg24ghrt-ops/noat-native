@@ -2,7 +2,10 @@ package dev.paperlab.noatnative
 
 import android.app.Activity
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Path
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -15,6 +18,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -24,27 +28,17 @@ import dev.paperlab.noatnative.invalidateStrokeBounds
 import java.util.concurrent.Executors
 
 /**
- * The page view: fills the screen in edge-to-edge mode.
+ * The page view: fills the screen in edge-to-edge mode, handling window
+ * insets ([WindowInsetsCompat]) deliberately so the page content rect is
+ * inset-free. Touch uses [InkCanvasView]'s local coordinates, never rawX/rawY;
+ * [LiveStrokeView] renders the live stroke, finished strokes are drawn by the
+ * [StrokeRenderer]. Frame metrics are drawn at most once per second, below the
+ * toolbar so the buttons do not hide them.
  *
- * - Window insets are handled deliberately through [WindowInsetsCompat]; the
- *   page content rect is the inset-free area.
- * - Touch lands on [InkCanvasView] which uses its own local coordinates
- *   ([MotionEvent.getX]/[getY]), never rawX/rawY.
- * - [LiveStrokeView] renders the live stroke; finished strokes are drawn by
- *   the [StrokeRenderer].
- * - Frame metrics are drawn by [InkCanvasView] at most once per second from
- *   [PageView.startFrameMetrics]; the frame listener never drives per-frame
- *   invalidation of the ink canvas. The measurement text is drawn below the
- *   toolbar so the Clear/Copy buttons do not hide it.
- * - Clear / Copy-results buttons live in the toolbar.
- *
- * The toolbar is one slim opaque strip pinned below the status bar and
- * display cutout (via window insets), with a solid background slightly darker
- * than the paper and a 1 dp divider on its bottom edge. It holds five
- * equal-width buttons (Undo, Redo, Pen/Eraser, Clear, Copy) in dark ink
- * colour. The Pen/Eraser button shows the current tool and gets a tonal
- * background while the eraser is on. Copy toggles the measurement overlay on
- * long-press; a normal tap still copies the results.
+ * Clear, Copy-results and Save-to-gallery buttons live in the slim toolbar
+ * strip below the status bar/display cutout; buttons size to their content
+ * and the row scrolls when they do not fit. Gallery saves run off the UI
+ * thread via [GallerySaver] and report with a toast.
  */
 class PageView @JvmOverloads constructor(
     context: Context,
@@ -62,7 +56,15 @@ class PageView @JvmOverloads constructor(
     /** Measurement overlay visibility, kept in memory only. */
     private var showMetrics = false
 
+    /** Exports the page as a PNG into Pictures/noat in the gallery. */
+    private val gallerySaver = GallerySaver.create(context)
+
     private val liveView = LiveStrokeView(context)
+
+    companion object {
+        /** Request code for the legacy WRITE_EXTERNAL_STORAGE permission (API < 29). */
+        const val GALLERY_SAVE_REQUEST_CODE: Int = 1001
+    }
 
     /** Debounced autosave: saves AUTOSAVE_DELAY_MS after the last change, on the main thread. */
     private val autosaveHandler = Handler(Looper.getMainLooper())
@@ -152,10 +154,9 @@ class PageView @JvmOverloads constructor(
     }
 
     /**
-     * Builds the toolbar: one slim opaque strip with five equal-width buttons.
-     * Wrapped in a [HorizontalScrollView] so the row scrolls horizontally when
-     * the five labels do not fit (large font scale, landscape) instead of
-     * shrinking the text.
+     * Builds the toolbar: one slim opaque strip pinned below the status bar
+     * and display cutout (window insets). Buttons size to their content and
+     * the row scrolls when they do not fit (large font scale, landscape).
      */
     private fun buildToolbar(): HorizontalScrollView {
         val height = resources.getDimension(R.dimen.toolbar_height).toInt()
@@ -176,21 +177,21 @@ class PageView @JvmOverloads constructor(
             )
         )
 
-        /** One toolbar button: shares the row width, stays on a single line. */
+        /** One toolbar button: sizes to its text, minimum 48 dp touch target; the row scrolls when buttons do not fit. */
         fun button(text: String, onClick: (Button) -> Unit): Button {
             val hPad = resources.getDimension(R.dimen.toolbar_button_padding_horizontal).toInt()
             val minWidth = resources.getDimension(R.dimen.toolbar_button_min_width).toInt()
             return Button(context).apply {
                 this.text = text
-                layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT).apply {
-                    weight = 1f
-                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT
+                )
                 minHeight = height
+                this.minWidth = minWidth
                 setSingleLine(true)
                 setEllipsize(android.text.TextUtils.TruncateAt.END)
                 setAllCaps(false)
                 setPadding(hPad, 0, hPad, 0)
-                this.minWidth = minWidth
                 // Quiet style: ripple over a transparent fill. The active tool
                 // button gets a tonal ripple background in refreshToolbar().
                 setBackgroundResource(R.drawable.button_ripple)
@@ -248,19 +249,35 @@ class PageView @JvmOverloads constructor(
             true
         }
 
+        val saveGallery = button(context.getString(R.string.toolbar_save_gallery)) { _ ->
+            // Snapshot the live path so the background export thread never
+            // touches a path a touch event may be mutating.
+            val bitmap = canvas.renderPageBitmap(canvas.width, canvas.height, Path(renderer.inProgressPath)) ?: run {
+                toastGallery(false)
+                return@button
+            }
+            if (!gallerySaver.save(bitmap) { toastGallery(it) }) {
+                // API < 29: request the legacy storage permission; the result continues the save.
+                (context as Activity).requestPermissions(
+                    arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                    GALLERY_SAVE_REQUEST_CODE
+                )
+            }
+        }
+
         row.addView(undoButton)
         row.addView(redoButton)
         row.addView(modeButton)
         row.addView(clear)
         row.addView(copy)
+        row.addView(saveGallery)
 
         val scroll = HorizontalScrollView(context).apply {
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, height)
             setBackgroundResource(R.drawable.toolbar_background)
             addView(row)
-            // Fill the viewport so the five weighted buttons span the screen
-            // width; the row scrolls only when the buttons cannot fit at their
-            // minimum width.
+            // Row is at least as wide as the screen; it scrolls when the
+            // buttons cannot fit at their minimum width.
             isFillViewport = true
         }
         return scroll
@@ -279,15 +296,19 @@ class PageView @JvmOverloads constructor(
         )
     }
 
-    /**
-     * Invalidates only the union of [strokes]' bounds, expanded by each
-     * stroke's width, after undo/redo/erase changed them.
-     */
     private fun invalidateChanged(vararg strokes: FinishedStrokeGeometry) {
         if (strokes.isEmpty()) return
         invalidateStrokeBounds(strokes.toList()) { left, top, right, bottom ->
             canvas.invalidate(left, top, right, bottom)
         }
+    }
+
+    private fun toastGallery(success: Boolean) {
+        Toast.makeText(context, context.getString(if (success) R.string.gallery_saved else R.string.gallery_save_failed), Toast.LENGTH_SHORT).show()
+    }
+
+    fun onGallerySavePermissionResult(granted: Boolean) {
+        gallerySaver.onStoragePermissionResult(granted)
     }
 
     /** Loads the saved page into the renderer without adding history entries. */
