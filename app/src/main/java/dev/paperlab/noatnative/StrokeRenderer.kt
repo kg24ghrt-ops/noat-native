@@ -47,6 +47,12 @@ class FinishedStrokeGeometry(
 data class DrawChunk(val path: Path, val bounds: RectF)
 
 /**
+ * A serializable snapshot of the whole page: finished strokes plus typed
+ * text items (layout is NOT part of a snapshot; it is recomputed on load).
+ */
+data class PageSnapshot(val strokes: List<StrokeData>, val texts: List<TextItem>)
+
+/**
  * Drawing backend for the page view.
  *
  * All coordinates are page units (B5 PDF points, [Page.PAGE_WIDTH] x
@@ -63,6 +69,8 @@ interface StrokeRenderer {
     fun clear()
     fun cancelStroke()
     val finishedStrokes: List<FinishedStrokeGeometry>
+    /** The retained typed text items (committed only; drafts are never here). */
+    val textItems: List<TextItem>
     /** Live stroke path, appended to incrementally during touch (no list copies). */
     val inProgressPath: Path
     val lastInputDelayMs: Long
@@ -74,6 +82,14 @@ interface StrokeRenderer {
     val chunkCount: Int
     fun drawFinished(canvas: Canvas)
     /**
+     * Draws the committed text items on [canvas] (page units; the canvas
+     * already carries the view transform). Items pending erase are hidden;
+     * [hidden] (the item being edited, drawn as a draft instead) is skipped.
+     * Items whose retained bounds do not intersect the canvas clip are
+     * culled, like strokes.
+     */
+    fun drawText(canvas: Canvas, hidden: TextItem?)
+    /**
      * Returns the dirty rect of live-stroke points added since the last call
      * (expanded by the stroke width) and resets it. Empty when no point was
      * added since the last take.
@@ -82,13 +98,13 @@ interface StrokeRenderer {
 
     // --- undo / redo (history lives in StrokeStore) ---
 
-    /** True when [undo] would remove a finished stroke. */
+    /** True when [undoPage] would reverse a change (stroke or text). */
     val canUndo: Boolean
 
-    /** True when [redo] would restore a batch of strokes. */
+    /** True when [redoPage] would re-apply a change (stroke or text). */
     val canRedo: Boolean
 
-    /** True when the stroke list has changed since the last save. */
+    /** True when the page (strokes or text) has changed since the last save. */
     val isDirty: Boolean
 
     /** The current save revision; increments on every mutation. */
@@ -105,59 +121,71 @@ interface StrokeRenderer {
      */
     fun markSavedIfRevision(capturedRevision: Long)
 
-    /** Converts the finished strokes to [StrokeData] for saving (kept points). */
-    fun snapshotPage(): List<StrokeData>
+    /** Serialisable snapshot of the whole page: strokes plus text items. */
+    fun snapshotPage(): PageSnapshot
 
     /**
-     * Rebuilds finished strokes from [strokes] ([Path], bounds, points) with
-     * [pointCountRaw] = kept count, without adding history entries. Marks the
-     * page as saved.
+     * Rebuilds finished strokes from [strokes] and text items from [texts]
+     * (each item's wrapped-line layout is computed once here), without adding
+     * history entries. Marks the page as saved.
      */
-    fun loadPage(strokes: List<StrokeData>)
+    fun loadPage(strokes: List<StrokeData>, texts: List<TextItem>)
+
+    // --- typed text ---
+
+    /** Adds a typed text item as one undoable action. */
+    fun addText(item: TextItem)
 
     /**
-     * Reverses the most recent change: restores an erased batch (one undoable
-     * unit, in original order) or removes the last finished stroke and pushes
-     * it onto the redo stack as a single-stroke batch. Returns the changed
-     * strokes, or an empty list when there is nothing to undo.
+     * Text edit: replaces [old] with [new] at the same position. Returns
+     * false when [old] is not present (no history is touched then).
      */
-    fun undo(): List<FinishedStrokeGeometry>
+    fun replaceText(old: TextItem, new: TextItem): Boolean
 
     /**
-     * Restores the most recent undone batch, in its original relative order,
-     * returning the restored strokes (empty when there is nothing to redo).
+     * Reverses the most recent change (stroke and/or text) as one step of the
+     * single linear history. Returns what changed, or an empty change when
+     * there is nothing to undo.
      */
-    fun redo(): List<FinishedStrokeGeometry>
+    fun undoPage(): PageChange
+
+    /**
+     * Re-applies the most recent undone change (stroke and/or text) as one
+     * step of the single linear history. Returns what changed, or an empty
+     * change when there is nothing to redo.
+     */
+    fun redoPage(): PageChange
 
     // --- eraser ---
 
     /**
-     * Eraser mode: removes finished strokes whose simplified polyline comes
-     * within [radius] of (x, y) [page units], and returns the strokes hit
-     * by this call. Strokes are NOT removed from the store here; the
-     * renderer collects hits during a drag and [completeErase] hands the
-     * whole set to [StrokeStore.erase] as ONE action at finger-up/cancel.
+     * Eraser mode: hits finished strokes whose simplified polyline comes
+     * within [radius] of (x, y) [page units], and whole text items whose
+     * per-line bounds the circle at (x, y) touches. Returns the batch hit by
+     * this call. Items are NOT removed from the store here; the renderer
+     * collects hits during a drag and [completeErase] hands the whole batch
+     * to [StrokeStore.eraseBatch] as ONE action at finger-up/cancel.
      *
      * [radius] is the eraser radius in page units (10 dp converted via
      * [dpToPageUnits], computed by the view).
      */
-    fun eraseAt(x: Float, y: Float, radius: Float): List<FinishedStrokeGeometry>
+    fun eraseAt(x: Float, y: Float, radius: Float): EraseBatch
 
     /**
-     * Commits the strokes removed by the current eraser drag as one undoable
-     * batch. Call once at finger-up (or cancel). No-op when nothing was
-     * erased this drag.
+     * Commits the batch removed by the current eraser drag as ONE undoable
+     * action (strokes and text together). Call once at finger-up (or cancel).
+     * No-op when nothing was erased this drag.
      */
     fun completeErase()
 
     /**
-     * Discards the strokes removed by the current eraser drag without
-     * committing them. Clears the renderer's pending-erase set and returns the
-     * strokes that were hidden during this drag so the caller can invalidate
-     * their bounds and reveal them again. Returns an empty list when nothing
-     * was erased this drag.
+     * Discards the batch removed by the current eraser drag without
+     * committing them. Clears the renderer's pending-erase set and returns
+     * the items that were hidden during this drag so the caller can
+     * invalidate their bounds and reveal them again. Returns an empty batch
+     * when nothing was erased this drag.
      */
-    fun cancelErase(): List<FinishedStrokeGeometry>
+    fun cancelErase(): EraseBatch
 }
 
 /**
@@ -183,4 +211,20 @@ fun invalidateStrokeBounds(
         bottom = max(bottom, s.bounds.bottom + s.width)
     }
     invalidate(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
+}
+
+/**
+ * Calls [invalidate] with the retained total bounds of each text item in
+ * [items] (page units), so both [InkCanvasView] (live erase feedback) and
+ * [PageView] (undo/redo, text commit) reveal/hide text with identical
+ * invalidation logic. Items without a retained layout are skipped.
+ */
+fun invalidateTextItemBounds(
+    items: List<TextItem>,
+    invalidate: (Float, Float, Float, Float) -> Unit
+) {
+    for (item in items) {
+        val b = item.layout?.totalBounds ?: continue
+        invalidate(b.minX, b.minY, b.maxX, b.maxY)
+    }
 }

@@ -4,36 +4,35 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
-import android.graphics.RectF
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.SystemClock
-import dev.paperlab.noatnative.chunk
-import dev.paperlab.noatnative.CHUNK_MAX_EXTENT_PT
-import dev.paperlab.noatnative.PEN_WIDTH_PT
-import dev.paperlab.noatnative.SIMPLIFY_TOLERANCE_PT
 import kotlin.math.max
 import kotlin.math.min
 
 /**
  * Canvas-backed [StrokeRenderer] over plain Android Canvas.
  *
- * Finished strokes live in [StrokeStore] as retained [Path]s, each built once
- * at commit time from the Ramer–Douglas–Peucker simplified point list
+ * Finished strokes live in [StrokeStore] as retained geometry built once at
+ * commit time from the Ramer–Douglas–Peucker simplified point list
  * ([Simplify], tolerance [SIMPLIFY_TOLERANCE_PT] page units; first and last
- * points kept). Each finished stroke is also split into [DrawChunk]s
- * ([chunk], max extent [CHUNK_MAX_EXTENT_PT] page units) whose bounding boxes
- * are small enough for per-chunk culling. Segments longer than the chunk
- * extent are subdivided with interpolated points, which exist only in the
- * drawing chunks, never in [FinishedStrokeGeometry.points].
+ * points kept), via [StrokeBuilder] (paths, bounds, [DrawChunk]s of max
+ * extent [CHUNK_MAX_EXTENT_PT] page units for per-chunk culling). Typed text
+ * lives in the same store; its wrapped-line layout is computed once at
+ * commit/load by [TextLayoutEngine] — no bitmap caches anywhere.
  * [drawFinished] draws each chunk whose bounds intersect the canvas clip
- * (using [Canvas.getClipBounds], which works on all API levels), skipping the
- * rest. The live stroke is built incrementally in [livePath] with no
- * per-event list copies.
+ * (using [Canvas.getClipBounds], which works on all API levels), skipping
+ * the rest; [drawText] culls whole text items the same way. The live stroke
+ * is built incrementally in [livePath] with no per-event list copies.
+ *
+ * The eraser hits strokes AND text in one drag: hits accumulate in
+ * [pendingErase] / [pendingEraseTexts] and [completeErase] hands the whole
+ * batch to the store as ONE undoable action.
  *
  * All coordinates are page units (B5 PDF points). The canvas is expected to
  * already carry the [ViewTransform] (translate + scale + clip to the sheet)
- * when [drawFinished] is called; [Canvas.getClipBounds] then returns page
- * coordinates, so culling keeps working.
+ * when [drawFinished] / [drawText] is called; [Canvas.getClipBounds] then
+ * returns page coordinates, so culling keeps working.
  */
 class CanvasStrokeRenderer : StrokeRenderer {
     private val store = StrokeStore()
@@ -57,6 +56,12 @@ class CanvasStrokeRenderer : StrokeRenderer {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+
+    /** Fixed typed-text paint (black ink, system font, 12 pt). */
+    private val typedPaint = textPaint()
+
+    /** Computes retained wrap layouts once at commit/load; no bitmap caches. */
+    private val layoutEngine = TextLayoutEngine(typedPaint)
 
     private var inputDelayMs = 0L
     private var pointCountRawTotal = 0
@@ -92,7 +97,7 @@ class CanvasStrokeRenderer : StrokeRenderer {
                 { it.y }
             )
             store.add(
-                finishedGeometry(
+                StrokeBuilder.geometry(
                     kept,
                     color,
                     width,
@@ -116,6 +121,7 @@ class CanvasStrokeRenderer : StrokeRenderer {
         lastLivePoint = null
         dirtyBounds.setEmpty()
         pendingErase.clear()
+        pendingEraseTexts.clear()
         inputDelayMs = 0L
         pointCountRawTotal = 0
         pointCountKeptTotal = 0
@@ -133,15 +139,18 @@ class CanvasStrokeRenderer : StrokeRenderer {
     /** Strokes hit by the current eraser drag, awaiting [completeErase]. */
     private val pendingErase = mutableListOf<FinishedStrokeGeometry>()
 
+    /** Text items hit by the current eraser drag, awaiting [completeErase]. */
+    private val pendingEraseTexts = mutableListOf<TextItem>()
+
     override val canUndo: Boolean
         get() = store.canUndo
 
     override val canRedo: Boolean
         get() = store.canRedo
 
-    override fun undo(): List<FinishedStrokeGeometry> = store.undo()
+    override fun undoPage(): PageChange = store.undoPage()
 
-    override fun redo(): List<FinishedStrokeGeometry> = store.redo()
+    override fun redoPage(): PageChange = store.redoPage()
 
     override val isDirty: Boolean
         get() = store.isDirty
@@ -157,9 +166,20 @@ class CanvasStrokeRenderer : StrokeRenderer {
         store.markSavedIfRevision(capturedRevision)
     }
 
-    override fun eraseAt(x: Float, y: Float, radius: Float): List<FinishedStrokeGeometry> {
-        // Collect hits without mutating store.all while iterating it; the
-        // actual removal happens as ONE action in completeErase.
+    override val textItems: List<TextItem>
+        get() = store.texts
+
+    override fun addText(item: TextItem) {
+        // The layout was computed once by the caller (commit); retained as-is.
+        store.addText(item)
+    }
+
+    override fun replaceText(old: TextItem, new: TextItem): Boolean =
+        store.replaceText(old, new)
+
+    override fun eraseAt(x: Float, y: Float, radius: Float): EraseBatch {
+        // Collect hits without mutating the store's lists while iterating
+        // them; the actual removal happens as ONE action in completeErase.
         val removed = mutableListOf<FinishedStrokeGeometry>()
         for (s in store.all) {
             if (s in pendingErase) continue // already queued by this drag
@@ -171,44 +191,58 @@ class CanvasStrokeRenderer : StrokeRenderer {
                 removed.add(s)
             }
         }
-        return removed
+        val removedTexts = mutableListOf<TextItem>()
+        for (item in store.texts) {
+            if (item in pendingEraseTexts) continue // already queued by this drag
+            if (textItemHitsCircle(item, x, y, radius)) {
+                pendingEraseTexts.add(item)
+                removedTexts.add(item)
+            }
+        }
+        return EraseBatch(removed, removedTexts)
     }
 
     override fun completeErase() {
-        // Hand the whole drag to the store as ONE Erase action. An empty
-        // erase touches no history at all.
-        if (pendingErase.isEmpty()) return
-        store.erase(pendingErase.toList())
+        // Hand the whole drag (strokes AND text) to the store as ONE action.
+        // An empty erase touches no history at all.
+        if (pendingErase.isEmpty() && pendingEraseTexts.isEmpty()) return
+        store.eraseBatch(pendingErase.toList(), pendingEraseTexts.toList())
         pendingErase.clear()
+        pendingEraseTexts.clear()
     }
 
-    override fun cancelErase(): List<FinishedStrokeGeometry> {
-        // Discard the pending erase: reveal the strokes hidden during this
-        // drag by returning them (caller invalidates their bounds), then clear
-        // the queue so they are not committed on a later completeErase.
-        val restored = pendingErase.toList()
+    override fun cancelErase(): EraseBatch {
+        // Discard the pending erase: reveal the items hidden during this drag
+        // by returning them (caller invalidates their bounds), then clear the
+        // queues so they are not committed on a later completeErase.
+        val batch = EraseBatch(pendingErase.toList(), pendingEraseTexts.toList())
         pendingErase.clear()
-        return restored
+        pendingEraseTexts.clear()
+        return batch
     }
 
     override val finishedStrokes: List<FinishedStrokeGeometry>
         get() = store.all
 
-    /** Converts the finished strokes to [StrokeData] for saving (kept points). */
-    override fun snapshotPage(): List<StrokeData> = store.all.map { s ->
-        StrokeData(
-            color = s.color,
-            width = s.width,
-            points = s.points.map { StrokePoint(it.x, it.y) }
-        )
-    }
+    /** Converts the page to [StrokeData] strokes and text items for saving. */
+    override fun snapshotPage(): PageSnapshot = PageSnapshot(
+        strokes = store.all.map { s ->
+            StrokeData(
+                color = s.color,
+                width = s.width,
+                points = s.points.map { StrokePoint(it.x, it.y) }
+            )
+        },
+        texts = store.texts.toList()
+    )
 
     /**
-     * Rebuilds finished strokes from [strokes] ([Path], bounds, points) with
-     * [pointCountRaw] = kept count, without adding history entries. Marks the
-     * page as saved.
+     * Rebuilds finished strokes from [strokes] and text items from [texts].
+     * Each loaded text item gets its wrapped-line layout computed once here
+     * (retained, never baked). Without adding history entries; marks the page
+     * as saved.
      */
-    override fun loadPage(strokes: List<StrokeData>) {
+    override fun loadPage(strokes: List<StrokeData>, texts: List<TextItem>) {
         // .noat stores only the simplified points, so raw == kept for loaded strokes.
         pointCountRawTotal = 0
         pointCountKeptTotal = 0
@@ -216,9 +250,14 @@ class CanvasStrokeRenderer : StrokeRenderer {
             val pts = s.points.map { PointF(it.x, it.y) }
             pointCountRawTotal += pts.size
             pointCountKeptTotal += pts.size
-            finishedGeometry(pts, s.color, s.width, pts.size, pts.size)
+            StrokeBuilder.geometry(pts, s.color, s.width, pts.size, pts.size)
         }
-        store.replaceWith(geometry)
+        val textItems = texts.map { t ->
+            val item = TextItem(t.text, t.x, t.lineIndex)
+            item.layout = layoutEngine.computeLayout(t.text, t.x, t.lineIndex)
+            item
+        }
+        store.replaceWith(geometry, textItems)
     }
 
     override val inProgressPath: Path
@@ -265,6 +304,24 @@ class CanvasStrokeRenderer : StrokeRenderer {
         }
     }
 
+    override fun drawText(canvas: Canvas, hidden: TextItem?) {
+        // Same culling as strokes: whole items are skipped when their retained
+        // total bounds miss the canvas clip. Items pending erase are hidden;
+        // the item being edited ([hidden]) is drawn as a draft instead.
+        if (!canvas.getClipBounds(clipRect)) return
+        for (item in store.texts) {
+            if (item === hidden) continue
+            if (item in pendingEraseTexts) continue
+            val layout = item.layout ?: continue
+            if (!intersectsText(clipRect, layout.totalBounds)) continue
+            val text = item.text
+            for ((n, line) in layout.lines.withIndex()) {
+                if (line.end <= line.start) continue
+                canvas.drawText(text, line.start, line.end, item.x, baselineY(item.lineIndex + n), typedPaint)
+            }
+        }
+    }
+
     private fun expandDirty(x: Float, y: Float) {
         // Expanded by the stroke width so the round cap/join rendering around
         // each point is covered by the invalidation.
@@ -278,13 +335,6 @@ class CanvasStrokeRenderer : StrokeRenderer {
         }
     }
 
-    /** Bounding rect of [points], expanded by half the stroke width. */
-    private fun strokeBounds(points: List<PointF>, width: Float): RectF {
-        val pure = strokeBounds(points, width, { it.x }, { it.y })
-            ?: return RectF(0f, 0f, 0f, 0f)
-        return RectF(pure.minX, pure.minY, pure.maxX, pure.maxY)
-    }
-
     /** True when [clip] (a [Rect]) and [bounds] (a [RectF]) overlap. No allocation. */
     private fun intersects(clip: Rect, bounds: RectF): Boolean {
         return bounds.left < clip.right.toFloat()
@@ -293,48 +343,11 @@ class CanvasStrokeRenderer : StrokeRenderer {
             && bounds.bottom > clip.top.toFloat()
     }
 
-    /** Builds the retained path of [pts] (moveTo + lineTo, empty path for empty input). */
-    private fun buildPath(pts: List<PointF>): Path =
-        Path().apply {
-            if (pts.isEmpty()) return@apply
-            moveTo(pts[0].x, pts[0].y)
-            for (i in 1 until pts.size) {
-                lineTo(pts[i].x, pts[i].y)
-            }
-        }
-
-    /** Splits [pts] into [DrawChunk]s whose bounds stay within [CHUNK_MAX_EXTENT_PT].
-     *  Each chunk's bounds are expanded by [strokeWidth] — the stroke's own
-     *  width, not the renderer's current pen width — so a loaded stroke whose
-     *  width differs from the pen width still gets correctly expanded chunks. */
-    private fun buildDrawChunks(pts: List<PointF>, strokeWidth: Float): List<DrawChunk> =
-        chunk(pts, CHUNK_MAX_EXTENT_PT, { it.x }, { it.y }, { x, y -> PointF(x, y) }).map { cpts ->
-            DrawChunk(buildPath(cpts), strokeBounds(cpts, strokeWidth))
-        }
-
-    /**
-     * Builds one [FinishedStrokeGeometry] from [pts]: bounds and drawing
-     * chunks. The stroke's own [width] is used to expand the chunk bounds so
-     * a loaded stroke whose width differs from the pen width still gets
-     * correctly expanded chunk bounds. [pointCountRaw] / [pointCountKept]
-     * are passed in because they differ (raw = input count, kept = simplified count).
-     */
-    private fun finishedGeometry(
-        pts: List<PointF>,
-        color: Int,
-        width: Float,
-        pointCountRaw: Int,
-        pointCountKept: Int
-    ): FinishedStrokeGeometry {
-        val bounds = if (pts.isEmpty()) RectF(0f, 0f, 0f, 0f) else strokeBounds(pts, width)
-        return FinishedStrokeGeometry(
-            color,
-            width,
-            bounds,
-            pts,
-            pointCountRaw,
-            pointCountKept,
-            buildDrawChunks(pts, width)
-        )
+    /** True when [clip] (a [Rect]) and retained text [bounds] overlap. No allocation. */
+    private fun intersectsText(clip: Rect, bounds: TextBounds): Boolean {
+        return bounds.minX < clip.right.toFloat()
+            && bounds.maxX > clip.left.toFloat()
+            && bounds.minY < clip.bottom.toFloat()
+            && bounds.maxY > clip.top.toFloat()
     }
 }

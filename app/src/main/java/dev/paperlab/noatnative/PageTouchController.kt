@@ -199,9 +199,10 @@ class PageTouchController(
     private fun cancelCurrent() {
         if (eraserMode) {
             val restored = renderer.cancelErase()
-            if (restored.isNotEmpty()) {
-                host.invalidateChanged(restored.toTypedArray())
+            if (restored.strokes.isNotEmpty()) {
+                host.invalidateChanged(restored.strokes.toTypedArray())
             }
+            host.invalidateTextBounds(restored.texts)
         } else {
             renderer.cancelStroke()
         }

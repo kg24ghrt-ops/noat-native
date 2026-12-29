@@ -121,16 +121,20 @@ class InkCanvasView @JvmOverloads constructor(
         x >= 0f && x <= PAGE_WIDTH && y >= 0f && y <= PAGE_HEIGHT
 
     /**
-     * Erases finished strokes within [radius] of (x, y) [page units] and
-     * invalidates only the union of their bounds (expanded by the stroke width).
+     * Erases finished strokes and whole text items within [radius] of
+     * (x, y) [page units] and invalidates only the union of their bounds
+     * (strokes expanded by the stroke width; text by its retained bounds).
      */
     internal fun eraseUnder(x: Float, y: Float, radius: Float) {
         val r = renderer ?: return
         val removed = r.eraseAt(x, y, radius)
-        if (removed.isNotEmpty()) {
-            invalidateStrokeBounds(removed) { left, top, right, bottom ->
+        if (removed.strokes.isNotEmpty()) {
+            invalidateStrokeBounds(removed.strokes) { left, top, right, bottom ->
                 invalidatePageRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
             }
+        }
+        invalidateTextItemBounds(removed.texts) { left, top, right, bottom ->
+            invalidatePageRect(left, top, right, bottom)
         }
     }
 

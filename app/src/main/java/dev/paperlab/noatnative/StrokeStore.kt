@@ -1,28 +1,66 @@
 package dev.paperlab.noatnative
 
 /**
- * Holds finished strokes as retained geometry (one [Path] each), built once
- * at commit time. No bitmap baking.
+ * What one undo/redo step changed: the affected finished strokes and text
+ * items (either list may be empty). Pure of Android types.
+ */
+data class PageChange(
+    val strokes: List<FinishedStrokeGeometry>,
+    val texts: List<TextItem>
+) {
+    /** True when the step changed nothing. */
+    val isEmpty: Boolean
+        get() = strokes.isEmpty() && texts.isEmpty()
+
+    companion object {
+        /** The change of a no-op undo/redo. */
+        val EMPTY = PageChange(emptyList(), emptyList())
+    }
+}
+
+/**
+ * The hits of one eraser drag: finished strokes and whole text items hit by
+ * the drag so far. The batch is committed (or cancelled) as ONE undoable
+ * unit at finger-up/cancel.
+ */
+data class EraseBatch(val strokes: List<FinishedStrokeGeometry>, val texts: List<TextItem>) {
+    /** True when the drag hit nothing. */
+    val isEmpty: Boolean
+        get() = strokes.isEmpty() && texts.isEmpty()
+}
+
+/**
+ * Holds finished strokes and typed text as retained geometry, built once at
+ * commit time. No bitmap baking.
  *
- * History is a single linear sequence of actions on two stacks:
+ * History is a SINGLE linear sequence of actions over strokes AND text on
+ * two stacks:
  * - [undoStack] holds actions that can be undone (most recent last).
  * - [redoStack] holds actions that can be re-done (most recent last).
  *
  * Actions:
  * - [HistoryAction.Add]: a stroke was appended to [strokes].
- * - [HistoryAction.Erase]: a set of strokes was removed, with their original
- *   indices in storage order so they can be re-inserted at the same
- *   positions on undo (preserving z-order and "last stroke").
+ * - [HistoryAction.Erase]: a set of strokes and/or text items was removed,
+ *   with their original indices in storage order so they can be re-inserted
+ *   at the same positions on undo (preserving z-order, "last stroke" and
+ *   text stacking). One eraser drag is ONE action, even when it hits both
+ *   strokes and text.
+ * - [HistoryAction.AddText]: a text item was appended to [texts].
+ * - [HistoryAction.ReplaceText]: a text edit replaced [old] with [new] at
+ *   the same list position.
  *
- * - [add] appends a stroke, pushes [Add], clears [redoStack].
- * - [erase] removes strokes, pushes one [Erase], clears [redoStack].
- *   An empty erase touches no history at all.
- * - [undo] pops [undoStack], reverses the action, pushes it onto [redoStack].
- * - [redo] pops [redoStack], re-applies the action, pushes it onto [undoStack].
- * - [clear] empties [strokes] and both stacks.
+ * - [add] / [addText] append, push the action, clear [redoStack].
+ * - [replaceText] swaps an item in place, pushes [ReplaceText], clears
+ *   [redoStack].
+ * - [erase] / [eraseBatch] remove items, push one [Erase], clear
+ *   [redoStack]. An empty erase touches no history at all.
+ * - [undoPage] / [redoPage] pop, reverse / re-apply, and move the action
+ *   between the stacks. [undo] / [redo] are stroke-only views of the same
+ *   steps (kept for the stroke-only tests and callers).
+ * - [clear] empties strokes, texts and both stacks.
  *
- * The page's stroke list ([all]) is the only source of truth; there are no
- * separate bitmap caches or shadow lists.
+ * The page's lists ([all], [texts]) are the only source of truth; there are
+ * no separate bitmap caches or shadow lists.
  *
  * Every mutation bumps [revision]. [isDirty] is `revision != savedRevision`.
  * [replaceWith] (load) does not bump [revision]; it resets [savedRevision]
@@ -30,14 +68,16 @@ package dev.paperlab.noatnative
  */
 class StrokeStore {
     private val strokes = mutableListOf<FinishedStrokeGeometry>()
+    private val textItems = mutableListOf<TextItem>()
 
     private val undoStack = mutableListOf<HistoryAction>()
     private val redoStack = mutableListOf<HistoryAction>()
 
     /** Monotonically increasing revision, incremented on every mutation
-     *  ([add], [erase], [undo], [redo], [clear]). Loading via [replaceWith]
-     *  does not bump it; it resets [savedRevision] instead. Publicly readable,
-     *  privately settable -- bump it through [markDirty]. */
+     *  ([add], [addText], [replaceText], [erase], [undoPage], [redoPage],
+     *  [clear]). Loading via [replaceWith] does not bump it; it resets
+     *  [savedRevision] instead. Publicly readable, privately settable --
+     *  bump it through [markDirty]. */
     var revision: Long = 0L
         private set
 
@@ -46,7 +86,7 @@ class StrokeStore {
      *  (to the revision of the snapshot it wrote), never backwards. */
     private var savedRevision = 0L
 
-    /** True when the stroke list has changed since the last save. */
+    /** True when the page (strokes or text) has changed since the last save. */
     val isDirty: Boolean
         get() = revision != savedRevision
 
@@ -70,19 +110,31 @@ class StrokeStore {
         savedRevision = maxOf(savedRevision, capturedRevision)
     }
 
-    /** One change to the stroke history. */
+    /** One change to the page history (strokes and/or text). */
     sealed interface HistoryAction {
         /** A stroke was added at the end of [strokes]. */
         data class Add(val stroke: FinishedStrokeGeometry) : HistoryAction
 
         /**
-         * A set of strokes was erased. [strokes] are the removed strokes;
-         * [indices] are their original positions in storage order (ascending).
+         * A set of strokes and/or text items was erased. [strokes] / [texts]
+         * are the removed items; [indices] / [textIndices] are their original
+         * positions in storage order (ascending).
          */
         data class Erase(
             val strokes: List<FinishedStrokeGeometry>,
-            val indices: List<Int>
+            val indices: List<Int>,
+            val texts: List<TextItem> = emptyList(),
+            val textIndices: List<Int> = emptyList()
         ) : HistoryAction
+
+        /** A text item was added at the end of [texts]. */
+        data class AddText(val item: TextItem) : HistoryAction
+
+        /**
+         * A text edit replaced [old] with [new]. [index] is the position
+         * [old] occupied, so undo/redo restore the same position.
+         */
+        data class ReplaceText(val old: TextItem, val new: TextItem, val index: Int) : HistoryAction
     }
 
     fun add(stroke: FinishedStrokeGeometry) {
@@ -92,15 +144,41 @@ class StrokeStore {
         markDirty()
     }
 
+    /** Appends a text item as one undoable action. */
+    fun addText(item: TextItem) {
+        textItems.add(item)
+        undoStack.add(HistoryAction.AddText(item))
+        redoStack.clear()
+        markDirty()
+    }
+
+    /**
+     * Replaces [old] with [new] at the same position in [texts]. Returns
+     * false (and touches no history) when [old] is not in the store.
+     */
+    fun replaceText(old: TextItem, new: TextItem): Boolean {
+        val index = textItems.indexOf(old)
+        if (index < 0) return false
+        textItems[index] = new
+        undoStack.add(HistoryAction.ReplaceText(old, new, index))
+        redoStack.clear()
+        markDirty()
+        return true
+    }
+
     /** The retained strokes. Returns the live list (no copy per frame). */
     val all: List<FinishedStrokeGeometry>
         get() = strokes
 
-    /** True when [undo] can reverse a change. */
+    /** The retained text items. Returns the live list (no copy per frame). */
+    val texts: List<TextItem>
+        get() = textItems
+
+    /** True when [undoPage] can reverse a change. */
     val canUndo: Boolean
         get() = undoStack.isNotEmpty()
 
-    /** True when [redo] can re-apply a change. */
+    /** True when [redoPage] can re-apply a change. */
     val canRedo: Boolean
         get() = redoStack.isNotEmpty()
 
@@ -111,79 +189,118 @@ class StrokeStore {
      * are ignored so an [Erase] action never holds a -1 index.
      */
     fun erase(strokesToErase: List<FinishedStrokeGeometry>) {
+        eraseBatch(strokesToErase, emptyList())
+    }
+
+    /**
+     * Removes [strokesToErase] and [textsToErase] (whole text items) as ONE
+     * undoable action, recording original indices for both. Does nothing when
+     * both sets are empty or nothing is present. Items that are not in the
+     * store are ignored so an [Erase] action never holds a -1 index.
+     */
+    fun eraseBatch(strokesToErase: List<FinishedStrokeGeometry>, textsToErase: List<TextItem>) {
         val toErase = strokesToErase.filter { strokes.indexOf(it) >= 0 }
-        if (toErase.isEmpty()) return
+        val toEraseTexts = textsToErase.filter { textItems.indexOf(it) >= 0 }
+        if (toErase.isEmpty() && toEraseTexts.isEmpty()) return
         val indices = toErase.map { strokes.indexOf(it) }
         for (s in toErase) {
             strokes.remove(s)
         }
-        undoStack.add(HistoryAction.Erase(toErase, indices))
+        val textIndices = toEraseTexts.map { textItems.indexOf(it) }
+        for (t in toEraseTexts) {
+            textItems.remove(t)
+        }
+        undoStack.add(HistoryAction.Erase(toErase, indices, toEraseTexts, textIndices))
         redoStack.clear()
         markDirty()
     }
 
     /**
-     * Reverses the most recent change:
-     * - [Add] → removes that stroke from [strokes].
-     * - [Erase] → re-inserts each stroke at its original index, in ascending
-     *   order, so z-order and "last stroke" are preserved.
-     *
-     * The action is pushed onto [redoStack]. Returns the changed strokes, or
-     * empty when there is nothing to undo.
+     * Reverses the most recent change (strokes and/or text) and returns what
+     * it changed. The action is pushed onto [redoStack].
      */
-    fun undo(): List<FinishedStrokeGeometry> {
-        if (undoStack.isEmpty()) return emptyList()
+    fun undoPage(): PageChange {
+        if (undoStack.isEmpty()) return PageChange.EMPTY
         val action = undoStack.removeAt(undoStack.size - 1)
-        val changed = when (action) {
+        val change = when (action) {
             is HistoryAction.Add -> {
                 strokes.remove(action.stroke)
-                listOf(action.stroke)
+                PageChange(listOf(action.stroke), emptyList())
             }
             is HistoryAction.Erase -> {
                 val indexed = action.indices.zip(action.strokes).sortedBy { it.first }
                 for ((index, stroke) in indexed) {
                     strokes.add(index, stroke)
                 }
-                action.strokes
+                val textIndexed = action.textIndices.zip(action.texts).sortedBy { it.first }
+                for ((index, item) in textIndexed) {
+                    textItems.add(index.coerceIn(0, textItems.size), item)
+                }
+                PageChange(action.strokes, action.texts)
+            }
+            is HistoryAction.AddText -> {
+                textItems.remove(action.item)
+                PageChange(emptyList(), listOf(action.item))
+            }
+            is HistoryAction.ReplaceText -> {
+                textItems.remove(action.new)
+                textItems.add(action.index.coerceIn(0, textItems.size), action.old)
+                PageChange(emptyList(), listOf(action.old))
             }
         }
         redoStack.add(action)
         markDirty()
-        return changed
+        return change
     }
 
     /**
-     * Re-applies the most recent undone change:
-     * - [Add] → appends the stroke again.
-     * - [Erase] → removes the strokes again (by identity).
-     *
-     * The action is pushed back onto [undoStack]. Returns the changed strokes,
-     * or empty when there is nothing to redo.
+     * Re-applies the most recent undone change (strokes and/or text). The
+     * action is pushed back onto [undoStack].
      */
-    fun redo(): List<FinishedStrokeGeometry> {
-        if (redoStack.isEmpty()) return emptyList()
+    fun redoPage(): PageChange {
+        if (redoStack.isEmpty()) return PageChange.EMPTY
         val action = redoStack.removeAt(redoStack.size - 1)
-        val changed = when (action) {
+        val change = when (action) {
             is HistoryAction.Add -> {
                 strokes.add(action.stroke)
-                listOf(action.stroke)
+                PageChange(listOf(action.stroke), emptyList())
             }
             is HistoryAction.Erase -> {
                 val removed = mutableListOf<FinishedStrokeGeometry>()
                 for (s in action.strokes) {
                     if (strokes.remove(s)) removed.add(s)
                 }
-                removed
+                val removedTexts = mutableListOf<TextItem>()
+                for (t in action.texts) {
+                    if (textItems.remove(t)) removedTexts.add(t)
+                }
+                PageChange(removed, removedTexts)
+            }
+            is HistoryAction.AddText -> {
+                textItems.add(action.item)
+                PageChange(emptyList(), listOf(action.item))
+            }
+            is HistoryAction.ReplaceText -> {
+                textItems.remove(action.old)
+                textItems.add(action.index.coerceIn(0, textItems.size), action.new)
+                PageChange(emptyList(), listOf(action.new))
             }
         }
         undoStack.add(action)
-        if (changed.isNotEmpty()) markDirty()
-        return changed
+        if (!change.isEmpty) markDirty()
+        return change
     }
 
-    /** Removes all strokes and empties both stacks. */
+    /** Stroke-only view of [undoPage] (kept for stroke-only callers/tests). */
+    fun undo(): List<FinishedStrokeGeometry> = undoPage().strokes
+
+    /** Stroke-only view of [redoPage] (kept for stroke-only callers/tests). */
+    fun redo(): List<FinishedStrokeGeometry> = redoPage().strokes
+
+    /** Removes all strokes, all text and empties both stacks. */
     fun clear() {
         strokes.clear()
+        textItems.clear()
         undoStack.clear()
         redoStack.clear()
         markDirty()
@@ -196,8 +313,15 @@ class StrokeStore {
      * [revision].
      */
     fun replaceWith(strokes: List<FinishedStrokeGeometry>) {
+        replaceWith(strokes, emptyList())
+    }
+
+    /** [replaceWith] for strokes plus typed text items (page load). */
+    fun replaceWith(strokes: List<FinishedStrokeGeometry>, texts: List<TextItem>) {
         this.strokes.clear()
         this.strokes.addAll(strokes)
+        textItems.clear()
+        textItems.addAll(texts)
         undoStack.clear()
         redoStack.clear()
         markSaved()

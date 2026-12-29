@@ -106,17 +106,19 @@ class PageView @JvmOverloads constructor(
         toolbar = PageToolbar(
             context,
             onUndo = {
-                val changed = renderer.undo()
-                if (changed.isNotEmpty()) {
-                    invalidateChanged(changed.toTypedArray())
+                val change = renderer.undoPage()
+                if (!change.isEmpty) {
+                    invalidateChanged(change.strokes.toTypedArray())
+                    invalidateTextBounds(change.texts)
                     refreshToolbar()
                     scheduleAutosave()
                 }
             },
             onRedo = {
-                val restored = renderer.redo()
-                if (restored.isNotEmpty()) {
-                    invalidateChanged(restored.toTypedArray())
+                val change = renderer.redoPage()
+                if (!change.isEmpty) {
+                    invalidateChanged(change.strokes.toTypedArray())
+                    invalidateTextBounds(change.texts)
                     refreshToolbar()
                     scheduleAutosave()
                 }
@@ -300,6 +302,16 @@ class PageView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Invalidates the retained bounds of changed or erased text items on the
+     * canvas. Used by Undo / Redo and by text erase/commit.
+     */
+    internal fun invalidateTextBounds(items: List<TextItem>) {
+        invalidateTextItemBounds(items) { left, top, right, bottom ->
+            canvas.invalidatePageRect(left, top, right, bottom)
+        }
+    }
+
     private fun refreshToolbar() {
         toolbar.setCanUndo(renderer.canUndo)
         toolbar.setCanRedo(renderer.canRedo)
@@ -326,7 +338,7 @@ class PageView @JvmOverloads constructor(
         val fileBytes = loaded?.size?.toLong() ?: -1L
         loaded?.let { bytes ->
             PageFile.decode(bytes)?.let { pageData ->
-                renderer.loadPage(pageData.strokes)
+                renderer.loadPage(pageData.strokes, pageData.texts)
                 applyTransform()
             } ?: run {
                 PageStorage.quarantineInvalid(context)
@@ -338,11 +350,11 @@ class PageView @JvmOverloads constructor(
     /** Saves the page if dirty, off the UI thread. */
     fun savePageIfDirty() {
         if (!renderer.isDirty) return
-        val strokes = renderer.snapshotPage()
+        val snapshot = renderer.snapshotPage()
         val rev = renderer.revision
         saveExecutor.execute {
             val encodeStart = SystemClock.uptimeMillis()
-            val bytes = PageFile.encode(strokes)
+            val bytes = PageFile.encode(snapshot.strokes, snapshot.texts)
             val encodeMs = SystemClock.uptimeMillis() - encodeStart
             val writeStart = SystemClock.uptimeMillis()
             val saved = PageStorage.save(context, bytes)
