@@ -186,6 +186,13 @@ interface StrokeRenderer {
      * when nothing was erased this drag.
      */
     fun cancelErase(): EraseBatch
+
+    /**
+     * Erases the given strokes and text items as ONE undoable action — the
+     * whole-item erase used outside an eraser drag (a text edit committed
+     * blank). Does nothing when nothing is present.
+     */
+    fun eraseBatch(strokes: List<FinishedStrokeGeometry>, texts: List<TextItem>)
 }
 
 /**

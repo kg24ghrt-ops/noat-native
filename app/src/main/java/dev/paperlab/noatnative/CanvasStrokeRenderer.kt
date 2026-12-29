@@ -221,6 +221,12 @@ class CanvasStrokeRenderer : StrokeRenderer {
         return batch
     }
 
+    override fun eraseBatch(strokes: List<FinishedStrokeGeometry>, texts: List<TextItem>) {
+        // Whole-item erase outside an eraser drag (e.g. a text edit committed
+        // blank): ONE undoable action, straight to the store.
+        store.eraseBatch(strokes, texts)
+    }
+
     override val finishedStrokes: List<FinishedStrokeGeometry>
         get() = store.all
 

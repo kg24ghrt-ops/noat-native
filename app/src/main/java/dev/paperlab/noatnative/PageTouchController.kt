@@ -2,17 +2,19 @@ package dev.paperlab.noatnative
 
 import android.graphics.PointF
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 
 /**
  * Touch handling for [PageView]: an explicit gesture state machine.
  *
  * States:
  * - [State.IDLE] — no fingers down.
- * - [State.SINGLE] — one finger drawing (pen) or erasing.
+ * - [State.SINGLE] — one finger drawing (pen), erasing, or a pending TEXT tap.
  * - [State.MULTI] — two or more fingers: two-finger zoom/pan only. Pen and
  *   eraser input is ignored until the last finger is lifted
  *   ([MotionEvent.ACTION_UP] / [MotionEvent.ACTION_CANCEL]). Nothing is ever
- *   committed from [State.MULTI].
+ *   committed from [State.MULTI]. Two-finger zoom/pan keeps working while a
+ *   text edit is open.
  *
  * Touch coordinates are converted from view (screen) space to page space via
  * [ViewTransform.screenToPage] after subtracting the page padding, so ink
@@ -28,6 +30,7 @@ class PageTouchController(
     private val renderer: StrokeRenderer,
     private val liveView: LiveStrokeView,
     private val host: PageView,
+    private val textTool: TextEditController,
 ) {
     enum class State { IDLE, SINGLE, MULTI }
 
@@ -38,12 +41,22 @@ class PageTouchController(
     /** True when the current single-finger gesture began on the sheet (stroke or erase started). */
     private var active = false
 
-    var eraserMode: Boolean = false
+    /** The active tool; set by PageView when the toolbar cycles it. */
+    var tool: Tool = Tool.PEN
     var eraserRadiusPageUnits: Float = 0f
 
     /** Padding of the page view (system bars); subtracted from touch coordinates. */
     var paddingLeft: Int = 0
     var paddingTop: Int = 0
+
+    // TEXT-tool tap detection: a tap is a single-finger press that moved less
+    // than touch slop and lasted less than TAP_MAX_DURATION_MS.
+    private var textTapDownX = 0f
+    private var textTapDownY = 0f
+    private var textTapMoved = false
+
+    private val tapSlopPx: Float
+        get() = ViewConfiguration.get(host.context).scaledTouchSlop.toFloat()
 
     private fun pageOf(x: Float, y: Float): ViewTransform.PagePos =
         transform.screenToPage(x - paddingLeft, y - paddingTop)
@@ -55,16 +68,17 @@ class PageTouchController(
         pageOf(event.getHistoricalX(index), event.getHistoricalY(index))
 
     /**
-     * Converts touch events into drawing, erasing, or two-finger zoom/pan.
-     * Returns true (the view consumes all touch events).
+     * Converts touch events into drawing, erasing, TEXT taps, or two-finger
+     * zoom/pan. Returns true (the view consumes all touch events).
      */
     fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
         when (action) {
             MotionEvent.ACTION_DOWN -> {
                 // ACTION_DOWN always carries a single pointer: start a single
-                // finger gesture (pen or eraser). A second finger arriving
-                // later moves the machine into MULTI via ACTION_POINTER_DOWN.
+                // finger gesture (pen, eraser or pending TEXT tap). A second
+                // finger arriving later moves the machine into MULTI via
+                // ACTION_POINTER_DOWN.
                 state = State.SINGLE
                 beginSingle(event, 0)
                 return true
@@ -124,10 +138,18 @@ class PageTouchController(
     }
 
     private fun beginSingle(event: MotionEvent, index: Int) {
+        if (tool == Tool.TEXT) {
+            // TEXT: nothing starts on down; the tap is decided on up.
+            active = true
+            textTapDownX = event.getX(index)
+            textTapDownY = event.getY(index)
+            textTapMoved = false
+            return
+        }
         val page = pageOf(event, index)
         if (!canvas.onSheet(page.x, page.y)) return
         active = true
-        if (eraserMode) {
+        if (tool == Tool.ERASER) {
             canvas.eraseUnder(page.x, page.y, eraserRadiusPageUnits)
             canvas.previousEraserPoint = PointF(page.x, page.y)
         } else {
@@ -139,29 +161,42 @@ class PageTouchController(
     private fun moveSingle(event: MotionEvent) {
         if (!active) return
 
-        if (eraserMode) {
-            val radius = eraserRadiusPageUnits
-            var px = canvas.previousEraserPoint?.x
-            var py = canvas.previousEraserPoint?.y
-            for (i in 0 until event.historySize) {
-                val hp = pageOfHistorical(event, i)
-                if (px != null) canvas.eraseAlongPath(px, py!!, hp.x, hp.y, radius)
-                canvas.eraseUnder(hp.x, hp.y, radius)
-                px = hp.x
-                py = hp.y
+        when (tool) {
+            Tool.TEXT -> {
+                // One-finger drag does nothing in the TEXT tool; only track
+                // whether the press moved past touch slop (tap vs drag).
+                if (!textTapMoved) {
+                    val dx = event.getX(0) - textTapDownX
+                    val dy = event.getY(0) - textTapDownY
+                    val slop = tapSlopPx
+                    if (dx * dx + dy * dy > slop * slop) textTapMoved = true
+                }
             }
-            val cp = pageOf(event, 0)
-            if (px != null) canvas.eraseAlongPath(px, py!!, cp.x, cp.y, radius)
-            canvas.eraseUnder(cp.x, cp.y, radius)
-            canvas.previousEraserPoint = PointF(cp.x, cp.y)
-        } else {
-            for (i in 0 until event.historySize) {
-                val hp = pageOfHistorical(event, i)
-                renderer.addPoint(PointF(hp.x, hp.y))
+            Tool.ERASER -> {
+                val radius = eraserRadiusPageUnits
+                var px = canvas.previousEraserPoint?.x
+                var py = canvas.previousEraserPoint?.y
+                for (i in 0 until event.historySize) {
+                    val hp = pageOfHistorical(event, i)
+                    if (px != null) canvas.eraseAlongPath(px, py!!, hp.x, hp.y, radius)
+                    canvas.eraseUnder(hp.x, hp.y, radius)
+                    px = hp.x
+                    py = hp.y
+                }
+                val cp = pageOf(event, 0)
+                if (px != null) canvas.eraseAlongPath(px, py!!, cp.x, cp.y, radius)
+                canvas.eraseUnder(cp.x, cp.y, radius)
+                canvas.previousEraserPoint = PointF(cp.x, cp.y)
             }
-            val cp = pageOf(event, 0)
-            renderer.addPoint(PointF(cp.x, cp.y))
-            canvas.onLivePathChanged()
+            Tool.PEN -> {
+                for (i in 0 until event.historySize) {
+                    val hp = pageOfHistorical(event, i)
+                    renderer.addPoint(PointF(hp.x, hp.y))
+                }
+                val cp = pageOf(event, 0)
+                renderer.addPoint(PointF(cp.x, cp.y))
+                canvas.onLivePathChanged()
+            }
         }
     }
 
@@ -170,41 +205,64 @@ class PageTouchController(
         active = false
         if (!wasActive) return
 
+        when (tool) {
+            Tool.TEXT -> handleTextTapUp(event)
+            Tool.ERASER -> {
+                val page = pageOf(event, 0)
+                canvas.eraseUnder(page.x, page.y, eraserRadiusPageUnits)
+                renderer.completeErase()
+                canvas.onHistoryChanged()
+                canvas.previousEraserPoint = null
+                canvas.invalidate()
+                liveView.clearLiveStroke()
+            }
+            Tool.PEN -> {
+                val page = pageOf(event, 0)
+                // Always commit even if the finger lifted off the sheet; off-sheet
+                // points are clipped on draw. Never leave an in-progress stroke
+                // uncommitted and uncancelled.
+                renderer.addPoint(PointF(page.x, page.y))
+                renderer.commitStroke(event.eventTime)
+                canvas.onLivePathChanged()
+                canvas.onHistoryChanged()
+                canvas.invalidate()
+                liveView.clearLiveStroke()
+            }
+        }
+    }
+
+    /**
+     * TEXT tool finger-up: a tap (moved less than touch slop, short press) on
+     * the sheet starts or switches a text edit via the host; a tap off the
+     * sheet does nothing but still ends an open edit (the host commits it).
+     * Drags do nothing.
+     */
+    private fun handleTextTapUp(event: MotionEvent) {
+        val isTap = !textTapMoved && (event.eventTime - event.downTime) <= TAP_MAX_DURATION_MS
+        if (!isTap) return
         val page = pageOf(event, 0)
-        if (eraserMode) {
-            canvas.eraseUnder(page.x, page.y, eraserRadiusPageUnits)
-            renderer.completeErase()
-            canvas.onHistoryChanged()
-            canvas.previousEraserPoint = null
-            canvas.invalidate()
-            liveView.clearLiveStroke()
+        if (canvas.onSheet(page.x, page.y)) {
+            textTool.handleTextTap(page.x, page.y)
         } else {
-            // Always commit even if the finger lifted off the sheet; off-sheet
-            // points are clipped on draw. Never leave an in-progress stroke
-            // uncommitted and uncancelled.
-            renderer.addPoint(PointF(page.x, page.y))
-            renderer.commitStroke(event.eventTime)
-            canvas.onLivePathChanged()
-            canvas.onHistoryChanged()
-            canvas.invalidate()
-            liveView.clearLiveStroke()
+            textTool.handleTextTapOffSheet()
         }
     }
 
     /**
      * Discards the in-progress stroke or pending erase. For an erased drag,
-     * restores the erased strokes (via [host.invalidateChanged]) so they are
-     * revealed again. Clears the live stroke and invalidates both views.
+     * restores the erased strokes and text (revealing them again via the
+     * canvas invalidation helpers). Clears the live stroke and invalidates
+     * both views.
      */
     private fun cancelCurrent() {
-        if (eraserMode) {
-            val restored = renderer.cancelErase()
-            if (restored.strokes.isNotEmpty()) {
-                host.invalidateChanged(restored.strokes.toTypedArray())
+        when (tool) {
+            Tool.ERASER -> {
+                val restored = renderer.cancelErase()
+                canvas.invalidateStrokes(restored.strokes)
+                canvas.invalidateTexts(restored.texts)
             }
-            host.invalidateTextBounds(restored.texts)
-        } else {
-            renderer.cancelStroke()
+            Tool.PEN -> renderer.cancelStroke()
+            Tool.TEXT -> {} // nothing is in progress in the TEXT tool
         }
         liveView.clearLiveStroke()
         canvas.invalidate()
@@ -236,5 +294,10 @@ class PageTouchController(
             event.getX(0) - paddingLeft, event.getY(0) - paddingTop,
             event.getX(1) - paddingLeft, event.getY(1) - paddingTop
         )
+    }
+
+    private companion object {
+        /** A press shorter than this (ms) counts as a tap. */
+        const val TAP_MAX_DURATION_MS: Long = 250L
     }
 }

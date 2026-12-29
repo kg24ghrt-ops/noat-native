@@ -41,9 +41,6 @@ class InkCanvasView @JvmOverloads constructor(
     /** Eraser radius in page units; set by PageView when the transform changes. */
     var eraserRadiusPageUnits: Float = 0f
 
-    /** When true, touch erases whole finished strokes instead of drawing ink. */
-    var eraserMode: Boolean = false
-
     /** Previous eraser touch point, used to fill gaps between samples. */
     internal var previousEraserPoint: PointF? = null
 
@@ -137,12 +134,24 @@ class InkCanvasView @JvmOverloads constructor(
     internal fun eraseUnder(x: Float, y: Float, radius: Float) {
         val r = renderer ?: return
         val removed = r.eraseAt(x, y, radius)
-        if (removed.strokes.isNotEmpty()) {
-            invalidateStrokeBounds(removed.strokes) { left, top, right, bottom ->
-                invalidatePageRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
-            }
+        invalidateStrokes(removed.strokes)
+        invalidateTexts(removed.texts)
+    }
+
+    /**
+     * Invalidates the union of [strokes]' bounds (expanded by each stroke's
+     * width), mapped through the view transform. Shared by PageView
+     * (undo/redo) and the touch controller (cancelled erase drag).
+     */
+    fun invalidateStrokes(strokes: List<FinishedStrokeGeometry>) {
+        invalidateStrokeBounds(strokes) { left, top, right, bottom ->
+            invalidatePageRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
         }
-        invalidateTextItemBounds(removed.texts) { left, top, right, bottom ->
+    }
+
+    /** Invalidates the retained total bounds of [items] on this canvas. */
+    fun invalidateTexts(items: List<TextItem>) {
+        invalidateTextItemBounds(items) { left, top, right, bottom ->
             invalidatePageRect(left, top, right, bottom)
         }
     }

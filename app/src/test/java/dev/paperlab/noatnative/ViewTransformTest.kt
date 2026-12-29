@@ -1,6 +1,7 @@
 package dev.paperlab.noatnative
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -119,5 +120,64 @@ public class ViewTransformTest {
         t.scale = 1000f // above max
         t.clamp(1080f, 1920f, 48f)
         assertEquals(maxScale, t.scale, 0.001f)
+    }
+
+    // --- panYToBand (keyboard-aware line panning) ---
+
+    @Test
+    public fun panYToBandMovesLineIntoBandAndReports() {
+        val t = ViewTransform()
+        t.scale = 1f
+        t.ty = 0f
+        // pageY 100 -> screen 100; band [200, 300]: above the band top ->
+        // pan down so the line sits at the band top (ty += 200 - 100).
+        assertTrue(t.panYToBand(100f, 200f, 300f))
+        assertEquals(100f, t.ty, 0.001f) // screen y = 100 + 100 = 200
+        // Now inside the band: no-op.
+        assertFalse(t.panYToBand(100f, 200f, 300f))
+        assertEquals(100f, t.ty, 0.001f)
+        // pageY 500 -> screen 600: below the band bottom -> pan up to it
+        // (ty += 300 - 600).
+        assertTrue(t.panYToBand(500f, 200f, 300f))
+        assertEquals(-200f, t.ty, 0.001f) // screen y = 500 - 200 = 300
+    }
+
+    @Test
+    public fun panYToBandInsideBandIsNoop() {
+        val t = ViewTransform()
+        t.scale = 2f
+        t.ty = 50f
+        // pageY 100 -> screen 250, inside [200, 300].
+        assertFalse(t.panYToBand(100f, 200f, 300f))
+        assertEquals(50f, t.ty, 0.001f)
+    }
+
+    // --- refitOrClamp (fit once, then preserve the user's transform) ---
+
+    @Test
+    public fun refitOrClampFitsOnceThenRespectsUserTransform() {
+        val t = ViewTransform()
+        t.refitOrClamp(1080f, 1920f, 48f)
+        assertTrue(t.fitted)
+        val fitScale = t.scale
+        assertEquals(1080f / PAGE_WIDTH, fitScale, 0.001f)
+
+        // Not user-transformed: a later viewport change re-fits.
+        t.scale = fitScale * 3f
+        t.refitOrClamp(1080f, 1920f, 48f)
+        assertEquals(fitScale, t.scale, 0.001f)
+
+        // User-transformed: a later viewport change only clamps (scale kept).
+        t.userTransformed = true
+        t.scale = fitScale * 2f
+        t.refitOrClamp(1080f, 1920f, 48f)
+        assertEquals(fitScale * 2f, t.scale, 0.001f)
+    }
+
+    @Test
+    public fun refitOrClampIgnoresEmptyViewport() {
+        val t = ViewTransform()
+        t.refitOrClamp(0f, 0f, 48f)
+        assertFalse(t.fitted)
     }
 }
