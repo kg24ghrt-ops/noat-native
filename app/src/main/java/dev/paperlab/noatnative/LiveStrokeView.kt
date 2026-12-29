@@ -13,20 +13,26 @@ import android.view.View
  * Draws the renderer's [CanvasStrokeRenderer.inProgressPath] by reference, so
  * the touch path appends incrementally with no list copies.
  */
+/** Pen style shared by the live-stroke view and the page export paint. */
+val penColor: Int = 0xFF000000.toInt()
+val penWidth: Float = 2.0f
+
+fun penPaint(): Paint = Paint().apply {
+    isAntiAlias = true
+    style = Paint.Style.STROKE
+    strokeCap = Paint.Cap.ROUND
+    strokeJoin = Paint.Join.ROUND
+    color = penColor
+    strokeWidth = penWidth
+}
+
 class LiveStrokeView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    private val paint = Paint().apply {
-        isAntiAlias = true
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        color = 0xFF000000.toInt()
-        strokeWidth = 2.0f
-    }
+    private val paint = penPaint()
 
     private var livePath: Path = Path()
 

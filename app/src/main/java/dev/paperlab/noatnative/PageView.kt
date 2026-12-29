@@ -135,8 +135,7 @@ class PageView @JvmOverloads constructor(
 
         refreshToolbar()
 
-        // Load the saved page before the first draw so there is no visible
-        // flash of an empty page.
+        // Load the saved page before the first draw; no empty-page flash.
         loadPage()
 
         // Edge-to-edge: the window draws under the system bars; we read insets
@@ -236,8 +235,7 @@ class PageView @JvmOverloads constructor(
             scheduleAutosave()
         }
         val copy = button(context.getString(R.string.toolbar_copy)) { _ ->
-            // A normal tap copies the results JSON. Long-press toggles the
-            // measurement overlay (registered below).
+            // Tap copies results; long-press toggles the measurement overlay.
             results.copy()
         }
 
@@ -257,7 +255,6 @@ class PageView @JvmOverloads constructor(
                 return@button
             }
             if (!gallerySaver.save(bitmap) { toastGallery(it) }) {
-                // API < 29: request the legacy storage permission; the result continues the save.
                 (context as Activity).requestPermissions(
                     arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
                     GALLERY_SAVE_REQUEST_CODE
@@ -276,8 +273,7 @@ class PageView @JvmOverloads constructor(
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, height)
             setBackgroundResource(R.drawable.toolbar_background)
             addView(row)
-            // Row is at least as wide as the screen; it scrolls when the
-            // buttons cannot fit at their minimum width.
+            // Scrolls when buttons cannot fit at their minimum width.
             isFillViewport = true
         }
         return scroll
@@ -296,6 +292,10 @@ class PageView @JvmOverloads constructor(
         )
     }
 
+    /**
+     * Invalidates only the union of [strokes]' bounds, expanded by each
+     * stroke's width, after undo/redo/erase changed them.
+     */
     private fun invalidateChanged(vararg strokes: FinishedStrokeGeometry) {
         if (strokes.isEmpty()) return
         invalidateStrokeBounds(strokes.toList()) { left, top, right, bottom ->

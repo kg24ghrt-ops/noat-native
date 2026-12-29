@@ -61,12 +61,12 @@ class GallerySaver private constructor(
      */
     fun save(bitmap: Bitmap, onResult: (Boolean) -> Unit): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            executor.execute { onResult(saveViaMediaStore(bitmap)) }
+            executor.execute { mainHandler.post { onResult(saveViaMediaStore(bitmap)) } }
             true
         } else if (appContext.checkSelfPermission(
             android.Manifest.permission.WRITE_EXTERNAL_STORAGE
         ) == PackageManager.PERMISSION_GRANTED) {
-            executor.execute { onResult(saveLegacy(bitmap)) }
+            executor.execute { mainHandler.post { onResult(saveLegacy(bitmap)) } }
             true
         } else {
             pending = bitmap to onResult
@@ -82,7 +82,7 @@ class GallerySaver private constructor(
     fun onStoragePermissionResult(granted: Boolean) {
         val (bitmap, onResult) = pending ?: return
         pending = null
-        if (granted) executor.execute { onResult(saveLegacy(bitmap)) } else onResult(false)
+        if (granted) executor.execute { mainHandler.post { onResult(saveLegacy(bitmap)) } } else mainHandler.post { onResult(false) }
     }
 
     /** `noat-20261229-061530.png` style name, unique per second. */
@@ -91,8 +91,9 @@ class GallerySaver private constructor(
         return "noat-$stamp.png"
     }
 
-    /** Inserts [bitmap] into the MediaStore under Pictures/noat and streams the PNG. */
+    /** Inserts [bitmap] into the MediaStore under Pictures/noat and streams the PNG, deleting the row if encoding fails. */
     private fun saveViaMediaStore(bitmap: Bitmap): Boolean {
+        var uri: android.net.Uri? = null
         return try {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName())
@@ -101,13 +102,22 @@ class GallerySaver private constructor(
                 put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$NOAT_DIR")
                 put(MediaStore.Images.Media.DATE_TAKEN, System.currentTimeMillis())
             }
-            val uri = appContext.contentResolver.insert(
+            uri = appContext.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
             ) ?: return false
+            var compressed = false
             appContext.contentResolver.openOutputStream(uri)?.use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            } ?: false
+                compressed = bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            if (!compressed) {
+                appContext.contentResolver.delete(uri, null, null)
+                uri = null
+                false
+            } else {
+                true
+            }
         } catch (_: Exception) {
+            uri?.let { appContext.contentResolver.delete(it, null, null) }
             false
         }
     }

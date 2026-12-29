@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
+import dev.paperlab.noatnative.penPaint
 import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.MotionEvent
@@ -62,14 +63,7 @@ class InkCanvasView @JvmOverloads constructor(
     private val metricsPadTop: Float = resources.getDimension(R.dimen.metrics_pad_top)
 
     /** Paint for rendering the live stroke in exports, matching [LiveStrokeView]. */
-    private val livePaint = Paint().apply {
-        isAntiAlias = true
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        color = 0xFF000000.toInt()
-        strokeWidth = 2.0f
-    }
+    private val livePaint = penPaint()
 
     private var renderer: StrokeRenderer? = null
 
