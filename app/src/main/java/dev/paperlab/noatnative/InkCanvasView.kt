@@ -73,9 +73,6 @@ class InkCanvasView @JvmOverloads constructor(
 
     private var renderer: StrokeRenderer? = null
 
-    /** The in-progress stroke path, updated by PageView on every touch event; drawn into exports. */
-    var livePath: Path = Path()
-
     var metrics: FrameStats? = null
         private set
     var inputDelayMs: Long = 0L
@@ -128,7 +125,9 @@ class InkCanvasView @JvmOverloads constructor(
                 // toolbar excluded (contentTopPx = 0 => full page).
                 paperRenderer.draw(this@apply, width, height, 0)
                 renderer?.drawFinished(this@apply)
-                if (!livePath.isEmpty) drawPath(livePath, livePaint)
+                // drawPath on an empty path is a no-op on all API levels, so
+                // no SDK-guarded isEmpty() check is needed here.
+                drawPath(livePath, livePaint)
             }
         }
     }
