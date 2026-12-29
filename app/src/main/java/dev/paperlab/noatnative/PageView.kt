@@ -55,9 +55,6 @@ class PageView @JvmOverloads constructor(
     /** Whether the eraser tool is currently active. */
     private var eraserMode = false
 
-    /** Whether the measurement overlay is drawn (toggled by long-pressing Copy). */
-    private var showMetrics = false
-
     /** Bottom edge of the toolbar overlay, in view pixels (contentTop for the sheet). */
     private var toolbarBottom = 0
 
@@ -143,8 +140,7 @@ class PageView @JvmOverloads constructor(
                 results.copy()
             },
             onCopyLongPress = {
-                showMetrics = !showMetrics
-                canvas.showMetrics = showMetrics
+                canvas.showMetrics = !canvas.showMetrics
                 canvas.invalidate()
             },
             onSaveGallery = {
