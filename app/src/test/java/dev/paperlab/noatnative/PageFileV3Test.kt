@@ -188,6 +188,22 @@ public class PageFileV3Test {
     }
 
     @Test
+    public fun encodeAtCharCapDoesNotThrow() {
+        // An in-limit item at the keyboard char cap (MAX_TEXT_CHARS = 4000):
+        // worst case 4 UTF-8 bytes/char -> 16_000 bytes, under MAX_TEXT_BYTES,
+        // so encode must not throw and the item round-trips.
+        val text = "a".repeat(MAX_TEXT_CHARS)
+        val bytes = PageFile.encode(emptyList(), listOf(TextItem(text, 10f, 3)))
+        val decoded = PageFile.decode(bytes)
+        assertTrue("decode succeeded", decoded != null)
+        assertEquals(text, decoded!!.texts[0].text)
+        assertTrue(
+            "char cap stays under the byte limit",
+            decoded.texts[0].text.encodeToByteArray().size <= PageFile.MAX_TEXT_BYTES
+        )
+    }
+
+    @Test
     public fun encodeRejectsOverLimitTexts() {
         var threw = false
         try {

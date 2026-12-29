@@ -9,22 +9,16 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
 
 /**
- * The page view: a fill-the-screen drawing surface with edge-to-edge window-inset
- * handling, live + finished ink, pinch zoom / pan, and the toolbar.
- *
- * Coordinate space: page space (B5 sheet points); screen pixels only exist inside
- * [ViewTransform]. Touch is converted from view space to page space after
- * subtracting the page padding so ink lands under the finger.
- *
- * Children: [canvas] (page content), [liveView] (live stroke), a hidden text
- * input for edit sessions and a [PageToolbar] on top. [onInterceptTouchEvent]
- * routes touch: a gesture starting on the toolbar belongs to the toolbar;
- * every other gesture goes to [PageTouchController] (IDLE / SINGLE / MULTI
- * state machine). The active tool (Pen / Eraser / Text) lives here; text edit
+ * Page view: fill-the-screen drawing surface with edge-to-edge window insets
+ * ([PageInsets]), live + finished ink, pinch zoom/pan, and the toolbar.
+ * Coordinate space: page space (B5 sheet points); screen px only exist inside
+ * [ViewTransform]; touch converts view -> page space after subtracting the
+ * page padding. Children: [canvas], [liveView], a hidden text input,
+ * [PageToolbar] on top; toolbar-started gestures belong to the toolbar, all
+ * others to [PageTouchController]. The active tool lives here; text edit
  * sessions live in [TextEditController].
  */
 class PageView @JvmOverloads constructor(
@@ -45,8 +39,8 @@ class PageView @JvmOverloads constructor(
     /** Off-thread page save + debounced autosave (snapshot on main, encode/write off-thread). */
     private val saver = PageSaver(context, renderer, results)
 
-    /** Pure page <-> screen transform. Owned here, applied to both child views. */
-    private val transform = ViewTransform()
+    /** Pure page <-> screen transform. Owned here, applied to both child views; used by [PageInsets]. */
+    internal val transform = ViewTransform()
 
     /** Gallery save helper (off-thread PNG encode + MediaStore write). */
     private val gallerySaver = GallerySaver.create(context)
@@ -57,11 +51,11 @@ class PageView @JvmOverloads constructor(
     /** Open text edit session (draft + hidden input + idempotent commit). */
     private lateinit var editController: TextEditController
 
-    /** Last seen IME bottom inset (px); detects the keyboard being dismissed. */
-    private var lastImeBottom = 0
+    /** Window-inset handling (system bars + IME), extracted to [PageInsets]. */
+    private lateinit var pageInsets: PageInsets
 
     /** Bottom edge of the toolbar overlay, in view pixels (contentTop for the sheet). */
-    private var toolbarBottom = 0
+    internal var toolbarBottom = 0
 
     /** Frame-metrics listener; created in init with the activity window. */
     private lateinit var frameMetricsWatcher: FrameMetricsWatcher
@@ -106,7 +100,7 @@ class PageView @JvmOverloads constructor(
             TextLayoutEngine(),
             renderer,
             canvas,
-            ensureLineVisible = ::ensureLineVisible,
+            ensureLineVisible = { pageInsets.ensureLineVisible(it) },
             onPageChanged = {
                 canvas.invalidate()
                 canvas.onHistoryChanged()
@@ -198,6 +192,7 @@ class PageView @JvmOverloads constructor(
         }
 
         touchController = PageTouchController(transform, canvas, renderer, liveView, this, editController)
+        pageInsets = PageInsets(this, touchController, editController)
 
         // Load exactly once, before the first draw. fitWidth is intentionally
         // NOT applied here: the view has no size yet, so the sheet would be
@@ -206,40 +201,14 @@ class PageView @JvmOverloads constructor(
 
         // Frame metrics: real TOTAL_DURATION frame times feed the tracker;
         // the overlay samples at most about once per second on the main thread.
-        frameMetricsWatcher = FrameMetricsWatcher(
-            (context as Activity).window,
-            tracker
-        ) { snapshot ->
-            canvas.setMetrics(
-                snapshot,
-                renderer.lastInputDelayMs,
-                renderer.finishedStrokes.size
-            )
+        frameMetricsWatcher = FrameMetricsWatcher((context as Activity).window, tracker) { snapshot ->
+            canvas.setMetrics(snapshot, renderer.lastInputDelayMs, renderer.finishedStrokes.size)
         }
         frameMetricsWatcher.start()
 
         WindowCompat.setDecorFitsSystemWindows((context as Activity).window, false)
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-            // Bottom padding = max(system bars, IME): the viewport shrinks
-            // above the keyboard so the edited line can stay visible.
-            setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, imeBottom))
-            touchController.paddingLeft = bars.left
-            touchController.paddingTop = bars.top
-            if (imeBottom > 0) {
-                // Keyboard visible: keep the edited line in view with a margin.
-                editController.editingLineIndex?.let { ensureLineVisible(it) }
-            }
-            if (editController.isEditing && lastImeBottom > 0 && imeBottom == 0) {
-                // The IME inset dropped to 0 while editing: the user dismissed
-                // the keyboard -> commit the open edit.
-                commitTextEdit()
-            }
-            lastImeBottom = imeBottom
-            // The first onSizeChanged can run before insets set the padding, so
-            // fitWidth may have used the wrong viewport. Re-fit or clamp now.
-            refitOrClamp()
+            pageInsets.apply(insets)
             insets
         }
     }
@@ -282,7 +251,7 @@ class PageView @JvmOverloads constructor(
      * non-empty viewport, then re-fit if the user has not transformed (adapts to
      * insets/rotation) or clamp to preserve the user's zoom/pan.
      */
-    private fun refitOrClamp() {
+    internal fun refitOrClamp() {
         transform.refitOrClamp(
             viewportWidth.toFloat(),
             viewportHeight.toFloat(),
@@ -373,25 +342,4 @@ class PageView @JvmOverloads constructor(
     fun commitPendingTextEdit() {
         commitTextEdit()
     }
-
-    /**
-     * Pans the transform (clamped; marks it user-owned) so the baseline of
-     * ruled line [lineIndex] is visible with a margin above the keyboard (the
-     * bottom padding includes the IME). No-op when already visible.
-     */
-    private fun ensureLineVisible(lineIndex: Int) {
-        val marginPx = EDIT_LINE_MARGIN_DP * resources.displayMetrics.density
-        val moved = transform.panYToBand(
-            baselineY(lineIndex),
-            toolbarBottom + marginPx,
-            viewportHeight.toFloat() - marginPx
-        )
-        if (!moved) return
-        transform.clamp(viewportWidth.toFloat(), viewportHeight.toFloat(), toolbarBottom.toFloat())
-        applyTransform()
-        transform.userTransformed = true
-    }
 }
-
-/** Margin (dp) kept around the edited line when panning it above the keyboard. */
-private const val EDIT_LINE_MARGIN_DP: Float = 12f

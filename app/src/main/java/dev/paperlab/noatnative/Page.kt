@@ -55,6 +55,15 @@ const val TEXT_MIN_X_PT: Float = 8f
  */
 const val TEXT_X_RIGHT_RESERVE_PT: Float = 40f
 
+/**
+ * Maximum characters of one text item accepted from the keyboard
+ * ([TextInputView] installs an `InputFilter.LengthFilter` with it). Worst
+ * case 4 UTF-8 bytes per char -> 16_000 bytes, safely under
+ * [PageFile.MAX_TEXT_BYTES] (20_000), so a committed item can never exceed
+ * the on-disk limit.
+ */
+const val MAX_TEXT_CHARS: Int = 4000
+
 /** Ramer–Douglas–Peucker simplification tolerance in page units (0.2 pt). */
 const val SIMPLIFY_TOLERANCE_PT: Float = 0.2f
 

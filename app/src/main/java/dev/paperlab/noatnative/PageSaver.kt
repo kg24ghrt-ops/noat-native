@@ -45,20 +45,27 @@ class PageSaver(
         val snapshot = renderer.snapshotPage()
         val rev = renderer.revision
         saveExecutor.execute {
-            val encodeStart = SystemClock.uptimeMillis()
-            val bytes = PageFile.encode(snapshot.strokes, snapshot.texts)
-            val encodeMs = SystemClock.uptimeMillis() - encodeStart
-            val writeStart = SystemClock.uptimeMillis()
-            val saved = PageStorage.save(context, bytes)
-            val writeMs = SystemClock.uptimeMillis() - writeStart
-            val saveMs = SystemClock.uptimeMillis() - encodeStart
-            mainHandler.post {
-                if (saved) {
-                    renderer.markSavedIfRevision(rev)
-                    results.onSave(saveMs, encodeMs, writeMs, bytes.size.toLong())
-                } else {
-                    results.onSave(saveMs, encodeMs, writeMs, -1)
+            try {
+                val encodeStart = SystemClock.uptimeMillis()
+                val bytes = PageFile.encode(snapshot.strokes, snapshot.texts)
+                val encodeMs = SystemClock.uptimeMillis() - encodeStart
+                val writeStart = SystemClock.uptimeMillis()
+                val saved = PageStorage.save(context, bytes)
+                val writeMs = SystemClock.uptimeMillis() - writeStart
+                val saveMs = SystemClock.uptimeMillis() - encodeStart
+                mainHandler.post {
+                    if (saved) {
+                        renderer.markSavedIfRevision(rev)
+                        results.onSave(saveMs, encodeMs, writeMs, bytes.size.toLong())
+                    } else {
+                        results.onSave(saveMs, encodeMs, writeMs, -1)
+                    }
                 }
+            } catch (_: Exception) {
+                // Any failure (encode limits, unexpected IO, bug) is a failed
+                // save: never mark saved, never crash the save thread. The
+                // result is posted to main (AGENTS rule 8).
+                mainHandler.post { results.onSave(-1L, -1L, -1L, -1L) }
             }
         }
     }

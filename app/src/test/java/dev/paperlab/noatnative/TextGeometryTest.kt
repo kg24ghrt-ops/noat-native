@@ -85,13 +85,28 @@ public class TextGeometryTest {
         )
         assertEquals(0 to 0, caretLineAndOffset(lines, 0))
         assertEquals(0 to 2, caretLineAndOffset(lines, 2))
-        // Caret past the end of line 0 falls to the start of line 1.
-        assertEquals(1 to 0, caretLineAndOffset(lines, 3))
+        // A caret exactly at the end of a line stays on that line (offset =
+        // the line's visible length), it does not jump to the next line.
+        assertEquals(0 to 3, caretLineAndOffset(lines, 3))
         assertEquals(1 to 2, caretLineAndOffset(lines, 6))
-        assertEquals(2 to 0, caretLineAndOffset(lines, 7))
+        assertEquals(1 to 3, caretLineAndOffset(lines, 7))
         assertEquals(2 to 2, caretLineAndOffset(lines, 10))
         // Beyond the text: last line, offset clamped to the line length.
         assertEquals(2 to 2, caretLineAndOffset(lines, 99))
+    }
+
+    @Test
+    public fun caretAtEndOfNewlineBrokenLineStaysOnThatLine() {
+        // "ab\ncd": the layout engine trims the '\n' from line 0's range, so
+        // line 0 holds "ab" at [0, 2) and line 1 holds "cd" at [3, 5).
+        val lines = listOf(
+            TextLine(0, 2, TextBounds(0f, 0f, 1f, 1f)),
+            TextLine(3, 5, TextBounds(0f, 0f, 1f, 1f))
+        )
+        // Caret exactly at the end of the newline-broken line stays on it.
+        assertEquals(0 to 2, caretLineAndOffset(lines, 2))
+        // One past the break: start of the next line.
+        assertEquals(1 to 0, caretLineAndOffset(lines, 3))
     }
 
     @Test

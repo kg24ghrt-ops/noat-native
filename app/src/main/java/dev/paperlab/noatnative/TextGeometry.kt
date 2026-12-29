@@ -42,15 +42,19 @@ fun lineIndexForTap(tapY: Float): Int = clampLineIndex(ceil(tapY / RULING_SPACIN
 /**
  * Looks up which wrapped line (0-based within the item) contains caret
  * offset [sel], and the caret's offset within that line, from the retained
- * line ranges. Returns `(0, 0)` for an empty line list. A caret at the end
- * of the text lands on the last line. Pure.
+ * line ranges (the engine's newline-trimmed ranges). A caret exactly at the
+ * END of a line stays ON that line (offset = the line's visible length) --
+ * in particular a caret at the end of a line broken by `\n` does not jump
+ * to the next line -- instead of moving to the next line's start. Returns
+ * `(0, 0)` for an empty line list; a caret past the text lands on the last
+ * line. Pure.
  */
 fun caretLineAndOffset(lines: List<TextLine>, sel: Int): Pair<Int, Int> {
     if (lines.isEmpty()) return 0 to 0
     for (n in lines.indices) {
         val line = lines[n]
-        if (sel < line.end) {
-            return n to (sel - line.start).coerceAtLeast(0)
+        if (sel <= line.end) {
+            return n to (sel - line.start).coerceIn(0, line.end - line.start)
         }
     }
     val last = lines[lines.size - 1]

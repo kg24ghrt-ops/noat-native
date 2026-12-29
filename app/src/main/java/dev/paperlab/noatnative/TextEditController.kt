@@ -1,9 +1,13 @@
 package dev.paperlab.noatnative
 
+import android.app.Activity
 import android.content.Context
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Window
 import android.view.inputmethod.InputMethodManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 
 /**
  * Manages one open text edit session: the hidden [TextInputView] holding the
@@ -25,9 +29,13 @@ import android.view.inputmethod.InputMethodManager
  *
  * The controller also owns the TEXT-tool tap targeting (topmost-first, 6 pt
  * expansion; otherwise a new clamped item) and pushes the draft state to the
- * canvas. IME: shown/hidden via [InputMethodManager]; [ensureLineVisible]
- * (supplied by the host) pans the transform so the edited line stays visible
- * above the keyboard.
+ * canvas. IME: shown/hidden through the window insets controller
+ * ([WindowCompat.getInsetsController]), with [InputMethodManager] as the
+ * fallback; [ensureLineVisible] (supplied by the host) pans the transform so
+ * the edited line stays visible above the keyboard. Selection moves without
+ * a text change re-push the draft (the caret follows) via
+ * [TextInputView.onSelectionChangedListener], guarded against loops and the
+ * no-session case.
  */
 class TextEditController(
     private val context: Context,
@@ -51,12 +59,20 @@ class TextEditController(
     )
 
     /** The hidden input holder; the host adds it to the view tree. */
-    val inputView = TextInputView(context)
+    val inputView = TextInputView(context).apply {
+        onSelectionChangedListener = { onSelectionMoved() }
+    }
 
     private val imm =
         context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
 
+    /** The activity window for the insets controller; null without an Activity. */
+    private val window: Window? = (context as? Activity)?.window
+
     private var session: EditSession? = null
+
+    /** True while the controller itself moves the selection (loop guard). */
+    private var selectionMuted = false
 
     /** True while an edit session is open. */
     val isEditing: Boolean
@@ -94,12 +110,47 @@ class TextEditController(
         val draft = laidOutItem(text, x, lineIndex)
         session = EditSession(isNew, x, lineIndex, original, draft)
         inputView.removeTextChangedListener(watcher)
+        selectionMuted = true
         inputView.setText(text)
+        // Editing existing text places the cursor at the end.
+        inputView.setSelection(text.length)
+        selectionMuted = false
         inputView.addTextChangedListener(watcher)
         inputView.requestFocus()
-        imm.showSoftInput(inputView, InputMethodManager.SHOW_IMPLICIT)
+        showIme()
         ensureLineVisible(lineIndex)
         pushDraft()
+    }
+
+    /**
+     * Selection moved without a text change: re-push the draft so the caret
+     * follows. Guarded against the controller's own setText/setSelection
+     * (loop guard) and against the no-session case.
+     */
+    private fun onSelectionMoved() {
+        if (selectionMuted || !isEditing) return
+        pushDraft()
+    }
+
+    /**
+     * Shows the keyboard: preferred path is the window insets controller,
+     * posted so the view is attached and laid out when the request lands;
+     * the [InputMethodManager] call is the fallback (and the pre-API-30
+     * path, where the insets controller cannot drive the IME).
+     */
+    private fun showIme() {
+        window?.let { WindowCompat.getInsetsController(it, inputView) }
+            ?.let { controller ->
+                inputView.post { controller.show(WindowInsetsCompat.Type.ime()) }
+            }
+        imm.showSoftInput(inputView, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    /** Hides the keyboard through the same insets controller (IME manager fallback). */
+    private fun hideIme() {
+        window?.let { WindowCompat.getInsetsController(it, inputView) }
+            ?.let { it.hide(WindowInsetsCompat.Type.ime()) }
+        imm.hideSoftInputFromWindow(inputView.windowToken, 0)
     }
 
     /** Re-lays out the draft once per text change (retained lines, no bitmaps). */
@@ -126,9 +177,11 @@ class TextEditController(
         val text = inputView.text?.toString() ?: ""
         // Tear down first: the draft must never stay visible uncommitted.
         session = null
+        selectionMuted = true
         inputView.removeTextChangedListener(watcher)
         inputView.setText("")
-        imm.hideSoftInputFromWindow(inputView.windowToken, 0)
+        selectionMuted = false
+        hideIme()
         val action = textCommitAction(s.isNew, s.original?.text, text)
         // The draft is gone with the session: never leave it uncommitted and
         // visible, whatever the decision is.

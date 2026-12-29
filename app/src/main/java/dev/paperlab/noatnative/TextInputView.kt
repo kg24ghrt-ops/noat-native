@@ -2,6 +2,7 @@ package dev.paperlab.noatnative
 
 import android.content.Context
 import android.graphics.Canvas
+import android.text.InputFilter
 import android.text.InputType
 import android.util.AttributeSet
 import android.view.ViewGroup
@@ -17,6 +18,10 @@ import android.widget.EditText
  * Input config: `text | multiline`, IME options `NO_EXTRACT_UI |
  * NO_FULLSCREEN`. Placed under the toolbar in the PageView so it can never
  * steal a touch from a button.
+ *
+ * A [InputFilter.LengthFilter] caps the text at [MAX_TEXT_CHARS] characters:
+ * worst case 4 UTF-8 bytes per char stays under the on-disk
+ * [PageFile.MAX_TEXT_BYTES] limit (see [MAX_TEXT_CHARS] in Page.kt).
  */
 class TextInputView @JvmOverloads constructor(
     context: Context,
@@ -31,9 +36,18 @@ class TextInputView @JvmOverloads constructor(
         imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
         isFocusable = true
         isFocusableInTouchMode = true
+        filters = arrayOf(InputFilter.LengthFilter(MAX_TEXT_CHARS))
     }
 
     override fun onDraw(canvas: Canvas) {
         // Never drawn: the real text is drawn by the page canvas path.
+    }
+
+    /** Notified when the selection moves without a text change; set by the edit controller. */
+    var onSelectionChangedListener: (() -> Unit)? = null
+
+    override fun onSelectionChanged(start: Int, end: Int) {
+        super.onSelectionChanged(start, end)
+        onSelectionChangedListener?.invoke()
     }
 }
