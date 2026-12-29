@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.8.0 (2026-12-29) — B5 page space + pinch zoom
+
+### Added
+- Fixed B5 sheet (PAGE_WIDTH = 499 pt, PAGE_HEIGHT = 709 pt) in page space; all strokes, ruling, margin, pen width (1 pt) and eraser radius (10 dp converted via scale) live in page units.
+- `ViewTransform` (pure Kotlin, no Android imports): fit-width, zoom-around-focus-point, pan, clamp, screen<->page conversion.
+- Pinch zoom with two fingers around the focus point; two-finger pan with the midpoint. Single-finger draw/erase. A second pointer down discards any in-progress stroke and pending erase.
+- Surround color (`paper_surround`, #D9D3C7) fills the area around the sheet.
+- `PageFile` format v2: header stores pageWidth/pageHeight; v1 files are rejected (decode returns null, corrupt file renamed to page.noat.bad).
+- Full-page PNG export at 200 DPI via `renderPageBitmap(dpi)`; size helper `exportSize()` unit-tested.
+- `GallerySaver`: `onResult` posted to the main handler (async callbacks never touch UI off-thread); MediaStore row deleted when PNG compress fails.
+
+### Changed
+- `PaperRenderer`: drawing in page units, anti-aliased ruling (7 mm spacing), margin at 31 pt.
+- `CanvasStrokeRenderer`: simplification tolerance 0.2 pt, chunk extent 120 pt.
+- `LiveStrokeView`: draws under the same view transform as the canvas.
+- `AGENTS.md`: coordinate space is page space; new async-callback rule; pinch/zoom known limit added.
+- Version bump 1.7.2 -> 1.8.0 (`versionCode` default 19 -> 20)
+
 ## 1.7.2 (2026-12-29) — Save to gallery
 
 ### Added

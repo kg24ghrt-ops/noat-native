@@ -21,9 +21,11 @@ public class PageFileTest {
         val bytes = PageFile.encode(strokes)
         val decoded = PageFile.decode(bytes)
         assertTrue("decode succeeded", decoded != null)
-        assertEquals(strokes.size, decoded!!.size)
+        assertEquals("page width", PAGE_WIDTH, decoded!!.pageWidth, 0.001f)
+        assertEquals("page height", PAGE_HEIGHT, decoded.pageHeight, 0.001f)
+        assertEquals(strokes.size, decoded.strokes.size)
         for ((i, expected) in strokes.withIndex()) {
-            val actual = decoded[i]
+            val actual = decoded.strokes[i]
             assertEquals("stroke $i color", expected.color, actual.color)
             assertEquals("stroke $i width", expected.width, actual.width, 0.0001f)
             assertEquals("stroke $i point count", expected.points.size, actual.points.size)
@@ -39,7 +41,21 @@ public class PageFileTest {
         val bytes = PageFile.encode(emptyList())
         val decoded = PageFile.decode(bytes)
         assertTrue("decode succeeded", decoded != null)
-        assertTrue("empty page", decoded!!.isEmpty())
+        assertTrue("empty page", decoded!!.strokes.isEmpty())
+    }
+
+    @Test
+    public fun v1FileIsRejected() {
+        // Build a v1 file: magic + version 1 + strokeCount, no page dims.
+        val buf = ByteArray(4 + 2 + 4)
+        byteArrayOf(0x4E, 0x4F, 0x41, 0x54).copyInto(buf, 0) // "NOAT"
+        buf[4] = 1
+        buf[5] = 0 // version 1
+        buf[6] = 0
+        buf[7] = 0
+        buf[8] = 0
+        buf[9] = 0 // strokeCount = 0
+        assertNull("v1 file rejected", PageFile.decode(buf))
     }
 
     @Test
@@ -62,11 +78,11 @@ public class PageFileTest {
         val bytes = PageFile.encode(strokes)
         // Flip the version bytes (offset 4 and 5).
         val v1 = bytes.copyOfRange(0, bytes.size)
-        v1[4] = 2
-        assertNull("version 2", PageFile.decode(v1))
-        val v2 = bytes.copyOfRange(0, bytes.size)
-        v2[5] = 1
-        assertNull("high version byte set", PageFile.decode(v2))
+        v1[4] = 1
+        assertNull("version 1", PageFile.decode(v1))
+        val v3 = bytes.copyOfRange(0, bytes.size)
+        v3[4] = 3
+        assertNull("version 3", PageFile.decode(v3))
     }
 
     @Test
@@ -88,14 +104,17 @@ public class PageFileTest {
         // Build a buffer claiming more strokes than allowed, with a valid header.
         val buf = ByteArray(PageFile.HEADER_SIZE)
         byteArrayOf(0x4E, 0x4F, 0x41, 0x54).copyInto(buf, 0) // "NOAT"
-        buf[4] = 1
-        buf[5] = 0
+        buf[4] = 2
+        buf[5] = 0 // version 2
+        // pageWidth, pageHeight (f32 each)
+        buf[6] = 0; buf[7] = 0; buf[8] = 0; buf[9] = 0
+        buf[10] = 0; buf[11] = 0; buf[12] = 0; buf[13] = 0
         // strokeCount = MAX_STROKE_COUNT + 1 (little-endian u32).
         val count = (PageFile.MAX_STROKE_COUNT + 1).toLong()
-        buf[6] = (count and 0xFF).toByte()
-        buf[7] = (count shr 8 and 0xFF).toByte()
-        buf[8] = (count shr 16 and 0xFF).toByte()
-        buf[9] = (count shr 24 and 0xFF).toByte()
+        buf[14] = (count and 0xFF).toByte()
+        buf[15] = (count shr 8 and 0xFF).toByte()
+        buf[16] = (count shr 16 and 0xFF).toByte()
+        buf[17] = (count shr 24 and 0xFF).toByte()
         assertNull("oversized stroke count", PageFile.decode(buf))
     }
 
@@ -104,14 +123,14 @@ public class PageFileTest {
         val strokes = listOf(StrokeData(0, 1f, emptyList()))
         val bytes = PageFile.encode(strokes)
         // The header is valid with 1 stroke; now corrupt that stroke's pointCount
-        // to MAX_POINT_COUNT + 1 (offset 18..21: color@10-13, width@14-17,
-        // pointCount@18-21 within the first stroke header).
+        // to MAX_POINT_COUNT + 1. Offset: header(18) + color(4) + width(4) = 26,
+        // pointCount at offset 26..29.
         val corrupted = bytes.copyOfRange(0, bytes.size)
         val count = (PageFile.MAX_POINT_COUNT + 1).toLong()
-        corrupted[18] = (count and 0xFF).toByte()
-        corrupted[19] = (count shr 8 and 0xFF).toByte()
-        corrupted[20] = (count shr 16 and 0xFF).toByte()
-        corrupted[21] = (count shr 24 and 0xFF).toByte()
+        corrupted[26] = (count and 0xFF).toByte()
+        corrupted[27] = (count shr 8 and 0xFF).toByte()
+        corrupted[28] = (count shr 16 and 0xFF).toByte()
+        corrupted[29] = (count shr 24 and 0xFF).toByte()
         assertNull("oversized point count", PageFile.decode(corrupted))
     }
 
@@ -120,20 +139,22 @@ public class PageFileTest {
         val base = listOf(StrokeData(0, 1f, listOf(pt(0f, 0f))))
         val bytes = PageFile.encode(base)
 
-        // NaN in width of the first stroke (offset 14..17).
+        // NaN in width of the first stroke. Offset: header(18) + color(4) = 22,
+        // width at offset 22..25.
         val nanWidth = bytes.copyOfRange(0, bytes.size)
-        nanWidth[14] = 0x00.toByte()
-        nanWidth[15] = 0x00.toByte()
-        nanWidth[16] = 0xC0.toByte() // NaN bits (quiet NaN)
-        nanWidth[17] = 0x7F.toByte()
+        nanWidth[22] = 0x00.toByte()
+        nanWidth[23] = 0x00.toByte()
+        nanWidth[24] = 0xC0.toByte() // NaN bits (quiet NaN)
+        nanWidth[25] = 0x7F.toByte()
         assertNull("NaN width", PageFile.decode(nanWidth))
 
-        // +Infinity in x of the first point (offset 22..25).
+        // +Infinity in x of the first point. Offset: header(18) + color(4) + width(4) + pointCount(4) = 30,
+        // x at offset 30..33.
         val infX = bytes.copyOfRange(0, bytes.size)
-        infX[22] = 0x00.toByte()
-        infX[23] = 0x00.toByte()
-        infX[24] = 0x80.toByte() // +Infinity bits
-        infX[25] = 0x7F.toByte()
+        infX[30] = 0x00.toByte()
+        infX[31] = 0x00.toByte()
+        infX[32] = 0x80.toByte() // +Infinity bits
+        infX[33] = 0x7F.toByte()
         assertNull("+Infinity x", PageFile.decode(infX))
     }
 
@@ -146,10 +167,10 @@ public class PageFileTest {
         assertEquals("encoded size", PageFile.HEADER_SIZE + PageFile.STROKE_HEADER_SIZE + pointCount * 8, bytes.size)
         val decoded = PageFile.decode(bytes)
         assertTrue("decode succeeded", decoded != null)
-        assertEquals(1, decoded!!.size)
-        assertEquals(pointCount, decoded[0].points.size)
-        assertEquals(0f, decoded[0].points[0].x, 0.001f)
-        assertEquals((pointCount - 1).toFloat(), decoded[0].points.last().x, 0.001f)
+        assertEquals(1, decoded!!.strokes.size)
+        assertEquals(pointCount, decoded.strokes[0].points.size)
+        assertEquals(0f, decoded.strokes[0].points[0].x, 0.001f)
+        assertEquals((pointCount - 1).toFloat(), decoded.strokes[0].points.last().x, 0.001f)
     }
 
     @Test

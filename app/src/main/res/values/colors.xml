@@ -9,4 +9,5 @@
     <color name="button_ripple">#1F2B2B2B</color>
     <color name="metrics_text">#FF333333</color>
     <color name="metrics_bg">#A6FFFFFF</color>
+<color name="paper_surround">#D9D3C7</color>
 </resources>

@@ -10,8 +10,9 @@ import kotlin.math.min
 /**
  * Geometry of a finished stroke, implementation-agnostic.
  *
- * Drawing uses the [drawChunks] paths only; the eraser uses [points]. The
- * retained [path] field was removed because nothing reads it.
+ * All coordinates are page units (B5 PDF points). Drawing uses the
+ * [drawChunks] paths only; the eraser uses [points]. The retained [path]
+ * field was removed because nothing reads it.
  *
  * Equality is identity-based: a finished stroke is a unique retained object,
  * so [erase][StrokeRenderer.eraseAt], [remove][StrokeStore.erase] and
@@ -48,8 +49,8 @@ data class DrawChunk(val path: Path, val bounds: RectF)
 /**
  * Drawing backend for the page view.
  *
- * All coordinates are page coordinates (the page view's own local coordinate
- * space). There is exactly one implementation in this milestone
+ * All coordinates are page units (B5 PDF points, [Page.PAGE_WIDTH] x
+ * [Page.PAGE_HEIGHT]). There is exactly one implementation in this milestone
  * ([CanvasStrokeRenderer], backed by plain Android Canvas); Milestone 2 may add
  * a Rust-backed implementation behind this same interface.
  *
@@ -132,13 +133,13 @@ interface StrokeRenderer {
 
     /**
      * Eraser mode: removes finished strokes whose simplified polyline comes
-     * within [radius] of (x, y) [page coordinates], and returns the strokes
-     * hit by this call. Strokes are NOT removed from the store here; the
+     * within [radius] of (x, y) [page units], and returns the strokes hit
+     * by this call. Strokes are NOT removed from the store here; the
      * renderer collects hits during a drag and [completeErase] hands the
      * whole set to [StrokeStore.erase] as ONE action at finger-up/cancel.
      *
-     * [radius] is the eraser radius in page coordinates (density-based px,
-     * computed by the view).
+     * [radius] is the eraser radius in page units (10 dp converted via
+     * [dpToPageUnits], computed by the view).
      */
     fun eraseAt(x: Float, y: Float, radius: Float): List<FinishedStrokeGeometry>
 

@@ -4,9 +4,11 @@ This is a blank native Android app (Kotlin). No Ink API, no Rust yet.
 
 ## Project rules
 
-1. **One coordinate space.** All drawing and hit-testing happens in a single
-   coordinate space. Do not introduce a second space for layers, views, or
-   canvases without updating every coordinate consumer together.
+1. **One coordinate space — page space.** All drawing and hit-testing happens
+   in page space (B5 sheet points, [Page.PAGE_WIDTH] x [Page.PAGE_HEIGHT]);
+   screen px only exists inside [ViewTransform]. Do not introduce a second
+   space for layers, views, or canvases without updating every coordinate
+   consumer together.
 2. **No baked bitmaps for finished ink.** Finished ink must stay as vector paths
    (or equivalent retained geometry), never baked into bitmaps.
 3. **Files under 400 lines.** Every source file must stay under 400 lines of
@@ -22,7 +24,10 @@ This is a blank native Android app (Kotlin). No Ink API, no Rust yet.
    budget and profiling points at logic that Rust would fix, or (b) a feature
    needs logic complex enough that `cargo test` in CI would clearly beat JVM
    tests. Until one of these conditions is met, Rust is not used.
-7. **Budget.** Performance targets on the phone: p99 frame time under
+8. **Async callbacks run on the main thread.** Any callback from a background
+   thread (disk I/O, encoder) must be posted to the main handler before
+   touching UI. Say so in the KDoc of async APIs.
+9. **Budget.** Performance targets on the phone: p99 frame time under
    16.7 ms on a dense page (100+ strokes), no worst-frame freezes while
    writing, and memory that grows only with the number of strokes.
    Every PR that adds code, a dependency, an abstraction, or a setting
@@ -87,3 +92,5 @@ this PR.
 ## Known limit
 
 Pages with very many long, overlapping strokes (dense full-page scribbling) can miss the 120 Hz frame budget of the target phone and run at an effective 60 fps. Measured with dumpsys gfxinfo: the cost is render-side path replay ('Slow issue draw commands', GPU median about 7 ms), not app code. Accepted, and not noticeable in normal use. Do NOT add bitmap caches, custom GPU rendering or Rust to address it. Cheap levers if it is ever needed: a 60 Hz refresh-rate hint (window.attributes.preferredRefreshRate), a higher simplification tolerance with quadTo smoothing, bevel joins, a smaller chunk extent.
+
+Pinch/zoom redraws the full page at each frame (no bitmap caches); dense pages may drop below 120 Hz while zooming/panning. Accepted for normal use.
