@@ -80,9 +80,9 @@ public class PageFileTest {
         val v1 = bytes.copyOfRange(0, bytes.size)
         v1[4] = 1
         assertNull("version 1", PageFile.decode(v1))
-        val v3 = bytes.copyOfRange(0, bytes.size)
-        v3[4] = 3
-        assertNull("version 3", PageFile.decode(v3))
+        val v4 = bytes.copyOfRange(0, bytes.size)
+        v4[4] = 4
+        assertNull("version 4", PageFile.decode(v4))
     }
 
     @Test
@@ -164,7 +164,11 @@ public class PageFileTest {
         val points = List(pointCount) { pt(it.toFloat(), (it * 0.5f).toFloat()) }
         val strokes = listOf(StrokeData(0xFF000000.toInt(), 2.0f, points))
         val bytes = PageFile.encode(strokes)
-        assertEquals("encoded size", PageFile.HEADER_SIZE + PageFile.STROKE_HEADER_SIZE + pointCount * 8, bytes.size)
+        assertEquals(
+            "encoded size",
+            PageFile.HEADER_SIZE + PageFile.STROKE_HEADER_SIZE + pointCount * 8 + PageFile.TEXT_COUNT_SIZE,
+            bytes.size
+        )
         val decoded = PageFile.decode(bytes)
         assertTrue("decode succeeded", decoded != null)
         assertEquals(1, decoded!!.strokes.size)
