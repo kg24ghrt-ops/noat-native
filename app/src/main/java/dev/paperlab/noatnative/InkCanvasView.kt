@@ -101,15 +101,18 @@ class InkCanvasView @JvmOverloads constructor(
 
     /**
      * Maps a page-space dirty rect to screen px and invalidates it. Used by
-     * PageView so the live-stroke invalidation follows the transform.
+     * PageView so finished-stroke invalidation follows the transform. The
+     * rect is outset by [outsetPx] (default 1 px) for rounding; left/top are
+     * floored and right/bottom are ceiled so the resulting device pixels
+     * fully contain the page-space region.
      */
-    fun invalidatePageRect(left: Float, top: Float, right: Float, bottom: Float) {
+    fun invalidatePageRect(left: Float, top: Float, right: Float, bottom: Float, outsetPx: Float = 1f) {
         val t = viewTransform
         invalidate(
-            (left * t.scale + t.tx).toInt(),
-            (top * t.scale + t.ty).toInt(),
-            (right * t.scale + t.tx).toInt(),
-            (bottom * t.scale + t.ty).toInt()
+            kotlin.math.floor(left * t.scale + t.tx - outsetPx).toInt(),
+            kotlin.math.floor(top * t.scale + t.ty - outsetPx).toInt(),
+            kotlin.math.ceil(right * t.scale + t.tx + outsetPx).toInt(),
+            kotlin.math.ceil(bottom * t.scale + t.ty + outsetPx).toInt()
         )
     }
 

@@ -44,10 +44,12 @@ class ViewTransform {
      * [clamp] afterward to enforce min/max scale and pan limits.
      */
     fun zoomAround(focusX: Float, focusY: Float, factor: Float) {
-        val newScale = scale * factor
+        val s = scale
+        if (s <= 0f || factor <= 0f) return
+        val newScale = s * factor
         if (newScale <= 0f) return
-        val pageX = (focusX - tx) / scale
-        val pageY = (focusY - ty) / scale
+        val pageX = (focusX - tx) / s
+        val pageY = (focusY - ty) / s
         scale = newScale
         tx = focusX - pageX * newScale
         ty = focusY - pageY * newScale
@@ -92,9 +94,11 @@ class ViewTransform {
         }
     }
 
-    /** Converts screen px to page space. */
+    /** Converts screen px to page space. Guards against a non-positive scale. */
     fun screenToPage(screenX: Float, screenY: Float): PagePos {
-        return PagePos((screenX - tx) / scale, (screenY - ty) / scale)
+        val s = scale
+        if (s <= 0f) return PagePos(0f, 0f)
+        return PagePos((screenX - tx) / s, (screenY - ty) / s)
     }
 
     /** Converts page space to screen px. */

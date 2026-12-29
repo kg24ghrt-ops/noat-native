@@ -2,25 +2,17 @@ package dev.paperlab.noatnative
 
 import android.app.Activity
 import android.content.Context
-import android.content.pm.PackageManager
-import android.content.res.ColorStateList
 import android.graphics.Bitmap
-import android.graphics.PointF
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.AttributeSet
-import android.view.GestureDetector
-import android.view.Gravity
 import android.view.MotionEvent
-import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.Window
 import android.view.Window.OnFrameMetricsAvailableListener
-import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
-import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -28,74 +20,166 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
 import dev.paperlab.noatnative.ViewTransform
 import dev.paperlab.noatnative.dpToPageUnits
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.widget.LinearLayout.HORIZONTAL
 import java.util.concurrent.Executors
 
+/**
+ * The page view: a fill-the-screen drawing surface with deliberate window-inset
+ * handling (targetSdk 36 edge-to-edge), live + finished ink, pinch zoom / pan,
+ * and the toolbar.
+ *
+ * Coordinate space: page space (B5 sheet points). Screen pixels only exist
+ * inside [ViewTransform]. Touch coordinates are converted from view space to
+ * page space after subtracting the page padding so ink lands under the finger.
+ *
+ * The view holds a [canvas] (finished strokes) and a [liveView] (live stroke)
+ * as children, plus a [PageToolbar] at the top. All touch is handled by
+ * [PageTouchController], which runs an explicit IDLE / SINGLE / MULTI state
+ * machine.
+ */
 class PageView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
+    /** The stroke renderer (canvas-backed, retained geometry, no bitmap baking). */
     private val renderer: StrokeRenderer = CanvasStrokeRenderer()
+
+    /** Frame-time measurement tracker. */
     private val tracker = FrameStatsTracker()
+
+    /** "Copy results" clipboard builder. */
     private val results = ResultsCopier(context, tracker, renderer)
-    private var lastMetricsUiMs = 0L
-    private var frameMetricsStarted = false
-    private var eraserMode = false
-    private var showMetrics = false
-    private val gallerySaver = GallerySaver.create(context)
+
+    /** Pure page <-> screen transform. Owned here, applied to both child views. */
     private val transform = ViewTransform()
-    private var eraserRadiusPageUnits: Float = 0f
+
+    /** Gallery save helper (off-thread PNG encode + MediaStore write). */
+    private val gallerySaver = GallerySaver.create(context)
+
+    /** Whether the eraser tool is currently active. */
+    private var eraserMode = false
+
+    /** Bottom edge of the toolbar overlay, in view pixels (contentTop for the sheet). */
     private var toolbarBottom = 0
 
+    /** Last time the metrics UI was refreshed (ms). */
+    private var lastMetricsUiMs = 0L
+
+    /** Whether frame metrics have been started. */
+    private var frameMetricsStarted = false
+
+    /** True once the first fit-width transform has been applied. */
+    private var fitted = false
+
+    /** Finished-stroke drawing surface. */
     private val canvas = InkCanvasView(context)
+
+    /** Live (in-progress) stroke drawing surface. */
     private val liveView = LiveStrokeView(context)
-    private lateinit var undoButton: Button
-    private lateinit var redoButton: Button
-    private lateinit var modeButton: Button
 
-    private val scaleListener = object : ScaleGestureDetector.OnScaleGestureListener {
-        override fun onScale(detector: ScaleGestureDetector): Boolean {
-            transform.zoomAround(detector.focusX, detector.focusY, detector.scaleFactor)
-            transform.clamp(width.toFloat(), height.toFloat(), toolbarBottom.toFloat())
-            applyTransform()
-            return true
-        }
-        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean = true
-        override fun onScaleEnd(detector: ScaleGestureDetector) {}
-    }
-    private val scaleDetector = ScaleGestureDetector(context, scaleListener)
+    /** Top toolbar (Undo, Redo, Pen/Eraser, Clear, Copy, Save to gallery). */
+    private lateinit var toolbar: PageToolbar
 
+    /** Touch / gesture state machine. */
+    private lateinit var touchController: PageTouchController
+
+    /** Gallery save request code forwarded to [MainActivity]. */
     companion object {
         const val GALLERY_SAVE_REQUEST_CODE: Int = 1001
     }
 
     init {
         setBackgroundColor(ContextCompat.getColor(context, R.color.paper_color))
-        val match = LayoutParams(MATCH_PARENT, MATCH_PARENT)
+
+        val match = android.view.ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         canvas.layoutParams = match
         liveView.layoutParams = match
         canvas.bind(renderer)
         addView(canvas)
         addView(liveView)
+
+        val h = resources.getDimension(R.dimen.toolbar_height).toInt()
+        toolbarBottom = h
+        canvas.toolbarBottom = toolbarBottom
+        canvas.showMetrics = false
+
+        toolbar = PageToolbar(
+            context,
+            onUndo = {
+                val changed = renderer.undo()
+                if (changed.isNotEmpty()) {
+                    invalidateChanged(changed.toTypedArray())
+                    refreshToolbar()
+                    scheduleAutosave()
+                }
+            },
+            onRedo = {
+                val restored = renderer.redo()
+                if (restored.isNotEmpty()) {
+                    invalidateChanged(restored.toTypedArray())
+                    refreshToolbar()
+                    scheduleAutosave()
+                }
+            },
+            onModeToggle = { bt ->
+                eraserMode = !eraserMode
+                touchController.eraserMode = eraserMode
+                toolbar.setEraserMode(eraserMode)
+                refreshToolbar()
+            },
+            onClear = {
+                renderer.clear()
+                liveView.clearLiveStroke()
+                tracker.reset()
+                lastMetricsUiMs = 0L
+                canvas.setMetrics(FrameStats.EMPTY, 0L, 0)
+                refreshToolbar()
+                scheduleAutosave()
+            },
+            onCopy = {
+                results.copy()
+            },
+            onSaveGallery = {
+                val bm = canvas.renderPageBitmap(EXPORT_DPI)
+                if (bm == null) {
+                    toastGallery(false)
+                } else if (!gallerySaver.save(bm) { toastGallery(it) }) {
+                    (context as Activity).requestPermissions(
+                        arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                        GALLERY_SAVE_REQUEST_CODE
+                    )
+                }
+            }
+        )
+        addView(toolbar)
+        refreshToolbar()
+
+        // The live stroke is drawn by liveView, so the live-stroke dirty rect
+        // invalidates liveView (not canvas). Canvas draws finished strokes only.
         canvas.onLivePathChanged = {
             liveView.setLivePath(renderer.inProgressPath)
             val dirty = renderer.takeDirtyBounds()
-            if (dirty.isEmpty) liveView.invalidate() else canvas.invalidatePageRect(dirty.left, dirty.top, dirty.right, dirty.bottom)
+            if (dirty.isEmpty) {
+                liveView.invalidate()
+            } else {
+                liveView.invalidatePageRect(dirty.left, dirty.top, dirty.right, dirty.bottom)
+            }
         }
-        val toolbar = buildToolbar()
-        canvas.toolbarBottom = toolbar.layoutParams.height
-        canvas.showMetrics = showMetrics
-        addView(toolbar)
-        refreshToolbar()
+
+        touchController = PageTouchController(transform, canvas, renderer, liveView, this)
+
+        // Load exactly once, before the first draw. fitWidth is intentionally
+        // NOT applied here: the view has no size yet, so the sheet would be
+        // fit to a zero viewport. fitWidth happens on the first onSizeChanged.
         loadPage()
+
         WindowCompat.setDecorFitsSystemWindows((context as Activity).window, false)
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            touchController.paddingLeft = bars.left
+            touchController.paddingTop = bars.top
             if (!frameMetricsStarted) {
                 frameMetricsStarted = true
                 startFrameMetrics()
@@ -104,171 +188,166 @@ class PageView @JvmOverloads constructor(
         }
     }
 
+    /** Consumes all touch events; children do not get a chance. */
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean = true
 
+    /** Delegates touch to the gesture state machine. */
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        scaleDetector.onTouchEvent(event)
-        val pc = event.pointerCount
-        if (pc >= 2 && scaleDetector.isInProgress) return true
-        val action = event.actionMasked
-        if (action == MotionEvent.ACTION_DOWN) {
-            if (pc >= 2) { renderer.cancelStroke(); renderer.cancelErase() }
-            else {
-                val page = transform.screenToPage(event.x, event.y)
-                if (canvas.onSheet(page.x, page.y)) {
-                    if (eraserMode) { canvas.eraseUnder(page.x, page.y, eraserRadiusPageUnits); canvas.previousEraserPoint = PointF(page.x, page.y) }
-                    else { renderer.beginStroke(PointF(page.x, page.y), event.eventTime); canvas.onLivePathChanged() }
-                }
-            }
-            return true
-        }
-        if (action == MotionEvent.ACTION_MOVE) {
-            if (pc < 2 && eraserMode) {
-                val radius = eraserRadiusPageUnits
-                var px = canvas.previousEraserPoint?.x; var py = canvas.previousEraserPoint?.y
-                for (i in 0 until event.historySize) {
-                    val hp = transform.screenToPage(event.getHistoricalX(i), event.getHistoricalY(i))
-                    if (px != null) canvas.eraseAlongPath(px, py!!, hp.x, hp.y, radius)
-                    canvas.eraseUnder(hp.x, hp.y, radius); px = hp.x; py = hp.y
-                }
-                val cp = transform.screenToPage(event.x, event.y)
-                if (px != null) canvas.eraseAlongPath(px, py!!, cp.x, cp.y, radius)
-                canvas.eraseUnder(cp.x, cp.y, radius); canvas.previousEraserPoint = PointF(cp.x, cp.y)
-            } else if (pc < 2) {
-                for (i in 0 until event.historySize) {
-                    val hp = transform.screenToPage(event.getHistoricalX(i), event.getHistoricalY(i))
-                    renderer.addPoint(PointF(hp.x, hp.y))
-                }
-                val cp = transform.screenToPage(event.x, event.y)
-                renderer.addPoint(PointF(cp.x, cp.y)); canvas.onLivePathChanged()
-            }
-            return true
-        }
-        if (action == MotionEvent.ACTION_UP) {
-            val page = transform.screenToPage(event.x, event.y)
-            if (eraserMode) {
-                canvas.eraseUnder(page.x, page.y, eraserRadiusPageUnits)
-                renderer.completeErase(); canvas.onHistoryChanged(); canvas.previousEraserPoint = null; canvas.invalidate()
-            } else {
-                renderer.addPoint(PointF(page.x, page.y)); renderer.commitStroke(event.eventTime)
-                canvas.onLivePathChanged(); canvas.onHistoryChanged(); canvas.invalidate()
-            }
-            return true
-        }
-        if (action == MotionEvent.ACTION_CANCEL) {
-            if (eraserMode) {
-                val restored = renderer.cancelErase()
-                if (restored.isNotEmpty()) invalidateChanged(restored.toTypedArray())
-                canvas.previousEraserPoint = null; canvas.invalidate()
-            } else { renderer.cancelStroke(); canvas.onLivePathChanged(); canvas.invalidate() }
-            return true
-        }
-        return true
+        return touchController.onTouchEvent(event)
     }
 
+    /**
+     * Called after the view is measured. On the first size with a non-empty
+     * viewport, fit the sheet to the viewport width ([fitWidth]). On later
+     * sizes, only re-clamp ([clamp]) so the user's zoom/pan is not reset.
+     */
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val vpW = viewportWidth.toFloat()
+        val vpH = viewportHeight.toFloat()
+        if (!fitted && vpW > 0f && vpH > 0f) {
+            transform.fitWidth(vpW, vpH, toolbarBottom.toFloat())
+            fitted = true
+            applyTransform()
+        } else if (fitted && vpW > 0f && vpH > 0f) {
+            transform.clamp(vpW, vpH, toolbarBottom.toFloat())
+            applyTransform()
+        }
+    }
+
+    /**
+     * Applies [transform] to both child views and refreshes the eraser radius
+     * (10 dp on screen at the current scale). Fully invalidates both views.
+     */
     fun applyTransform() {
         canvas.viewTransform = transform
         liveView.viewTransform = transform
-        eraserRadiusPageUnits = dpToPageUnits(10f, context.resources.displayMetrics.density, transform.scale)
-        canvas.eraserRadiusPageUnits = eraserRadiusPageUnits
-        canvas.invalidate(); liveView.invalidate()
+        val radius = dpToPageUnits(10f, context.resources.displayMetrics.density, transform.scale)
+        touchController.eraserRadiusPageUnits = radius
+        canvas.eraserRadiusPageUnits = radius
+        canvas.invalidate()
+        liveView.invalidate()
     }
 
-    private fun buildToolbar(): HorizontalScrollView {
-        val h = resources.getDimension(R.dimen.toolbar_height).toInt()
-        val row = LinearLayout(context).apply { layoutParams = LayoutParams(WRAP_CONTENT, h).apply { gravity = Gravity.TOP }; orientation = HORIZONTAL }
-        val tc = ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_enabled)),
-            intArrayOf(ContextCompat.getColor(context, R.color.button_text_disabled), ContextCompat.getColor(context, R.color.ink_dark)))
-        fun b(text: String, c: (Button) -> Unit): Button {
-            val hp = resources.getDimension(R.dimen.toolbar_button_padding_horizontal).toInt()
-            val mw = resources.getDimension(R.dimen.toolbar_button_min_width).toInt()
-            return Button(context).apply { this.text = text; layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT); minHeight = h; this.minWidth = mw
-                setSingleLine(true); setEllipsize(android.text.TextUtils.TruncateAt.END); setAllCaps(false); setPadding(hp, 0, hp, 0)
-                setBackgroundResource(R.drawable.button_ripple); setTextColor(tc); setOnClickListener { c(this) } }
+    /**
+     * Zooms around [focalX]/[focalY] by [factor], pans by [dx]/[dy], clamps to
+     * the viewport and applies. Used by the two-finger gesture.
+     */
+    internal fun zoomAndPan(focalX: Float, focalY: Float, factor: Float, dx: Float, dy: Float) {
+        transform.zoomAround(focalX, focalY, factor)
+        transform.panBy(dx, dy)
+        transform.clamp(viewportWidth.toFloat(), viewportHeight.toFloat(), toolbarBottom.toFloat())
+        applyTransform()
+    }
+
+    /** The canvas's real viewport width (view size minus horizontal padding). */
+    internal val viewportWidth: Int
+        get() = (width - paddingLeft - paddingRight).coerceAtLeast(0)
+
+    /** The canvas's real viewport height (view size minus vertical padding). */
+    internal val viewportHeight: Int
+        get() = (height - paddingTop - paddingBottom).coerceAtLeast(0)
+
+    /**
+     * Invalidates the union of [strokes]' bounds on the canvas (finished
+     * strokes), expanded by each stroke's width and mapped through the
+     * transform. Used by Undo / Redo and by restoring an erased drag.
+     */
+    internal fun invalidateChanged(strokes: Array<FinishedStrokeGeometry>) {
+        if (strokes.isEmpty()) return
+        invalidateStrokeBounds(strokes.toList()) { left, top, right, bottom ->
+            canvas.invalidatePageRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
         }
-        undoButton = b(context.getString(R.string.toolbar_undo)) { _ -> val ch = renderer.undo(); if (ch.isNotEmpty()) { invalidateChanged(ch.toTypedArray()); refreshToolbar(); scheduleAutosave() } }
-        redoButton = b(context.getString(R.string.toolbar_redo)) { _ -> val rs = renderer.redo(); if (rs.isNotEmpty()) { invalidateChanged(rs.toTypedArray()); refreshToolbar(); scheduleAutosave() } }
-        modeButton = b(context.getString(R.string.toolbar_pen)) { bt -> eraserMode = !eraserMode; bt.text = if (eraserMode) context.getString(R.string.toolbar_eraser) else context.getString(R.string.toolbar_pen); refreshToolbar() }
-        val clr = b(context.getString(R.string.toolbar_clear)) { _ -> renderer.clear(); liveView.clearLiveStroke(); tracker.reset(); lastMetricsUiMs = 0L
-            canvas.setMetrics(FrameStats.EMPTY, 0L, 0); refreshToolbar(); scheduleAutosave() }
-        val cp = b(context.getString(R.string.toolbar_copy)) { _ -> results.copy() }
-        cp.setOnLongClickListener { showMetrics = !showMetrics; canvas.showMetrics = showMetrics; canvas.invalidate(); true }
-        val sg = b(context.getString(R.string.toolbar_save_gallery)) { _ ->
-            val bm = canvas.renderPageBitmap(EXPORT_DPI)
-            if (bm == null) { toastGallery(false) }
-            else if (!gallerySaver.save(bm) { toastGallery(it) }) {
-                (context as Activity).requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), GALLERY_SAVE_REQUEST_CODE)
-            }
-        }
-        row.addView(undoButton); row.addView(redoButton); row.addView(modeButton); row.addView(clr); row.addView(cp); row.addView(sg)
-        val sc = HorizontalScrollView(context).apply { layoutParams = LayoutParams(MATCH_PARENT, h); setBackgroundResource(R.drawable.toolbar_background); addView(row); isFillViewport = true }
-        return sc
     }
 
     private fun refreshToolbar() {
-        undoButton.isEnabled = renderer.canUndo
-        redoButton.isEnabled = renderer.canRedo
-        modeButton.setBackgroundResource(if (eraserMode) R.drawable.button_ripple_active else R.drawable.button_ripple)
+        toolbar.setCanUndo(renderer.canUndo)
+        toolbar.setCanRedo(renderer.canRedo)
+        toolbar.setEraserMode(eraserMode)
     }
 
-    internal fun invalidateChanged(strokes: Array<FinishedStrokeGeometry>) {
-        if (strokes.isEmpty()) return
-        invalidateStrokeBounds(strokes.toList()) { l, t, r, b -> canvas.invalidatePageRect(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat()) }
+    private fun toastGallery(success: Boolean) {
+        Toast.makeText(
+            context,
+            context.getString(if (success) R.string.gallery_saved else R.string.gallery_save_failed),
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
-    private fun toastGallery(s: Boolean) {
-        Toast.makeText(context, context.getString(if (s) R.string.gallery_saved else R.string.gallery_save_failed), Toast.LENGTH_SHORT).show()
+    fun onGallerySavePermissionResult(granted: Boolean) {
+        gallerySaver.onStoragePermissionResult(granted)
     }
 
-    fun onGallerySavePermissionResult(g: Boolean) { gallerySaver.onStoragePermissionResult(g) }
-
+    /**
+     * Loads the saved page exactly once (before the first draw). Decodes the
+     * file and rebuilds the finished strokes. Does not apply fitWidth: that
+     * happens on the first [onSizeChanged] when the viewport is non-empty.
+     * An invalid or v1 page is renamed to page.noat.bad via quarantine.
+     */
     fun loadPage() {
         val start = SystemClock.uptimeMillis()
         val loaded = PageStorage.load(context)
-        val fb = loaded?.size?.toLong() ?: -1L
+        val fileBytes = loaded?.size?.toLong() ?: -1L
         loaded?.let { bytes ->
-            PageFile.decode(bytes)?.let { pd ->
-                renderer.loadPage(pd.strokes)
-                transform.fitWidth(width.toFloat(), height.toFloat(), canvas.toolbarBottom.toFloat())
+            PageFile.decode(bytes)?.let { pageData ->
+                renderer.loadPage(pageData.strokes)
                 applyTransform()
-            } ?: { PageStorage.quarantineInvalid(context) }
+            } ?: run {
+                PageStorage.quarantineInvalid(context)
+            }
         }
-        results.onLoad(SystemClock.uptimeMillis() - start, fb)
+        results.onLoad(SystemClock.uptimeMillis() - start, fileBytes)
     }
 
+    /** Saves the page if dirty, off the UI thread. */
     fun savePageIfDirty() {
         if (!renderer.isDirty) return
         val strokes = renderer.snapshotPage()
         val rev = renderer.revision
         saveExecutor.execute {
-            val s = SystemClock.uptimeMillis()
+            val encodeStart = SystemClock.uptimeMillis()
             val bytes = PageFile.encode(strokes)
-            val em = SystemClock.uptimeMillis() - s
-            val ws = SystemClock.uptimeMillis()
+            val encodeMs = SystemClock.uptimeMillis() - encodeStart
+            val writeStart = SystemClock.uptimeMillis()
             val saved = PageStorage.save(context, bytes)
-            val wm = SystemClock.uptimeMillis() - ws
-            val sm = SystemClock.uptimeMillis() - s
+            val writeMs = SystemClock.uptimeMillis() - writeStart
+            val saveMs = SystemClock.uptimeMillis() - encodeStart
             mainHandler.post {
-                if (saved) { renderer.markSavedIfRevision(rev); results.onSave(sm, em, wm, bytes.size.toLong()) }
-                else { results.onSave(sm, em, wm, -1) }
+                if (saved) {
+                    renderer.markSavedIfRevision(rev)
+                    results.onSave(saveMs, encodeMs, writeMs, bytes.size.toLong())
+                } else {
+                    results.onSave(saveMs, encodeMs, writeMs, -1)
+                }
             }
         }
     }
 
-    fun cancelAutosave() { autosaveHandler.removeCallbacks(autosaveRunnable) }
-    private fun scheduleAutosave() { autosaveHandler.removeCallbacks(autosaveRunnable); autosaveHandler.postDelayed(autosaveRunnable, AUTOSAVE_DELAY_MS) }
+    fun cancelAutosave() {
+        autosaveHandler.removeCallbacks(autosaveRunnable)
+    }
+
+    internal fun scheduleAutosave() {
+        autosaveHandler.removeCallbacks(autosaveRunnable)
+        autosaveHandler.postDelayed(autosaveRunnable, AUTOSAVE_DELAY_MS)
+    }
+
     private val autosaveHandler = Handler(Looper.getMainLooper())
     private val autosaveRunnable = Runnable { savePageIfDirty() }
     private val saveExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "page-save").apply { isDaemon = true } }
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private fun startFrameMetrics() {
-        val w = (context as Activity).window
-        w.addOnFrameMetricsAvailableListener(object : OnFrameMetricsAvailableListener {
-            override fun onFrameMetricsAvailable(w: Window, fm: android.view.FrameMetrics, dc: Int) {
-                val dm = fm.getMetric(android.view.FrameMetrics.TOTAL_DURATION).toDouble() / 1_000_000.0
-                val fd = fm.getMetric(android.view.FrameMetrics.FIRST_DRAW_FRAME) == 1L
-                tracker.onFrame(dm, fd)
+        val window = (context as Activity).window
+        window.addOnFrameMetricsAvailableListener(object : OnFrameMetricsAvailableListener {
+            override fun onFrameMetricsAvailable(
+                window: Window,
+                frameMetrics: android.view.FrameMetrics,
+                dropCount: Int
+            ) {
+                val durationMs = frameMetrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION).toDouble() / 1_000_000.0
+                val isFirstDraw = frameMetrics.getMetric(android.view.FrameMetrics.FIRST_DRAW_FRAME) == 1L
+                tracker.onFrame(durationMs, isFirstDraw)
                 if (SystemClock.uptimeMillis() - lastMetricsUiMs > 1000) {
                     lastMetricsUiMs = SystemClock.uptimeMillis()
                     canvas.setMetrics(tracker.snapshot(), renderer.lastInputDelayMs, renderer.finishedStrokes.size)

@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.8.1 (2026-12-29) — Page-space zoom review fixes
+
+### Fixed
+- `PageView.loadPage` no longer calls `fitWidth` while width/height are 0. The
+  sheet is fit to the real viewport on the first `onSizeChanged` (w>0 and h>0)
+  using the canvas's real viewport minus padding; later sizes only re-clamp,
+  so the user's zoom/pan is never reset.
+- Touch coordinates are converted to canvas-local space (subtracting
+  paddingLeft/paddingTop) before `screenToPage`, so ink lands exactly under
+  the finger even with system-bar insets.
+- Replaced `onTouchEvent` with an explicit IDLE / SINGLE / MULTI state machine
+  (`PageTouchController`). A second pointer down while drawing cancels the live
+  stroke / pending erase and enters MULTI; MULTI ignores pen/eraser input until
+  the last finger is up and never commits anything.
+- Implemented two-finger zoom + pan without `ScaleGestureDetector`: focal point
+  and span from the pure `TwoFingerGesture` class, factor = span/prevSpan,
+  `zoomAround` + `panBy`, clamp, apply; re-baseline on pointer down/up.
+- Live-stroke dirty rects now invalidate `LiveStrokeView` (not canvas), with
+  `invalidatePageRect` mapping page bounds to screen through the transform,
+  outset by pen width × scale + 2 px (floor left/top, ceil right/bottom).
+  `InkCanvasView.invalidatePageRect` uses floor/ceil + 1 px outset. Zoom/pan
+  fully invalidate both views.
+- Fixed the quarantine bug: `?: { PageStorage.quarantineInvalid(context) }` was
+  a lambda that never ran; it is now `?: run { ... }` so an invalid or v1 page
+  is renamed to page.noat.bad.
+- Guarded `ViewTransform.screenToPage` against a non-positive scale.
+- Restored normal formatting (one statement per line, no semicolons,
+  descriptive names) and KDocs in `PageView`; extracted the toolbar into
+  `PageToolbar.kt` and touch handling into `PageTouchController.kt`; removed
+  unused imports.
+
+### Added
+- Unit tests: `ViewTransform` clamp (min/max scale, pan limits both axes, sheet
+  centered when smaller than the viewport) and `TwoFingerGesture` (pure pan,
+  pure zoom, zoom+pan, diagonal span).
+
 ## 1.8.0 (2026-12-29) — B5 page space + pinch zoom
 
 ### Added

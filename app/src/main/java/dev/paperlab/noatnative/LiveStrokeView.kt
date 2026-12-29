@@ -38,6 +38,9 @@ class LiveStrokeView @JvmOverloads constructor(
     /** The view transform (page <-> screen). Owned and set by PageView. */
     var viewTransform: ViewTransform = ViewTransform()
 
+    /** Pen width in page units; used to outset the live-stroke invalidation rect. */
+    var penWidthPageUnits: Float = PEN_WIDTH_PT
+
     private val paint = penPaint()
 
     private var livePath: Path = Path()
@@ -54,6 +57,24 @@ class LiveStrokeView @JvmOverloads constructor(
     fun clearLiveStroke() {
         livePath = Path()
         invalidate()
+    }
+
+    /**
+     * Maps a page-space dirty rect to screen px through [viewTransform] and
+     * invalidates it on the live-stroke view. The rect is outset by
+     * [penWidthPageUnits] * scale + 2 px so the round caps/joins are fully
+     * covered; left/top are floored and right/bottom are ceiled so the
+     * resulting device pixels fully contain the page-space region.
+     */
+    fun invalidatePageRect(left: Float, top: Float, right: Float, bottom: Float) {
+        val t = viewTransform
+        val outset = penWidthPageUnits * t.scale + 2f
+        invalidate(
+            kotlin.math.floor(left * t.scale + t.tx - outset).toInt(),
+            kotlin.math.floor(top * t.scale + t.ty - outset).toInt(),
+            kotlin.math.ceil(right * t.scale + t.tx + outset).toInt(),
+            kotlin.math.ceil(bottom * t.scale + t.ty + outset).toInt()
+        )
     }
 
     override fun onDraw(canvas: Canvas) {
