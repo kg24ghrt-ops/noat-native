@@ -72,6 +72,9 @@ class PageView @JvmOverloads constructor(
     /** True once the first fit-width transform has been applied. */
     private var fitted = false
 
+    /** True once the user has zoomed or panned (preserves their transform on later viewport changes). */
+    private var userTransformed = false
+
     /** Finished-stroke drawing surface. */
     private val canvas = InkCanvasView(context)
 
@@ -122,7 +125,7 @@ class PageView @JvmOverloads constructor(
                     scheduleAutosave()
                 }
             },
-            onModeToggle = { bt ->
+            onModeToggle = {
                 eraserMode = !eraserMode
                 touchController.eraserMode = eraserMode
                 toolbar.setEraserMode(eraserMode)
@@ -167,6 +170,13 @@ class PageView @JvmOverloads constructor(
             }
         }
 
+        // History changes (undo/redo/stroke commit/erase complete) refresh the
+        // toolbar and schedule autosave. This is the single autosave trigger.
+        canvas.onHistoryChanged = {
+            refreshToolbar()
+            scheduleAutosave()
+        }
+
         touchController = PageTouchController(transform, canvas, renderer, liveView, this)
 
         // Load exactly once, before the first draw. fitWidth is intentionally
@@ -180,6 +190,10 @@ class PageView @JvmOverloads constructor(
             setPadding(bars.left, bars.top, bars.right, bars.bottom)
             touchController.paddingLeft = bars.left
             touchController.paddingTop = bars.top
+            // The first onSizeChanged can run before insets set the padding,
+            // so fitWidth may have used the wrong viewport. Re-fit or clamp
+            // now that the real padding is known.
+            refitOrClamp()
             if (!frameMetricsStarted) {
                 frameMetricsStarted = true
                 startFrameMetrics()
@@ -197,22 +211,34 @@ class PageView @JvmOverloads constructor(
     }
 
     /**
-     * Called after the view is measured. On the first size with a non-empty
-     * viewport, fit the sheet to the viewport width ([fitWidth]). On later
-     * sizes, only re-clamp ([clamp]) so the user's zoom/pan is not reset.
-     */
+      * Called after the view is measured. On the first size with a non-empty
+      * viewport, fit the sheet to the viewport width ([fitWidth]). On later
+      * sizes, only re-clamp ([clamp]) so the user's zoom/pan is not reset.
+      */
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        refitOrClamp()
+    }
+
+    /**
+     * Re-fits or clamps the sheet to the current viewport. On the first
+     * non-empty viewport, fitWidth is applied. Later changes re-fit if the
+     * user has not touched the sheet (so the sheet adapts to new insets /
+     * rotation), otherwise clamp preserves the user's zoom/pan.
+     */
+    private fun refitOrClamp() {
         val vpW = viewportWidth.toFloat()
         val vpH = viewportHeight.toFloat()
-        if (!fitted && vpW > 0f && vpH > 0f) {
+        if (vpW <= 0f || vpH <= 0f) return
+        if (!fitted) {
             transform.fitWidth(vpW, vpH, toolbarBottom.toFloat())
             fitted = true
-            applyTransform()
-        } else if (fitted && vpW > 0f && vpH > 0f) {
+        } else if (userTransformed) {
             transform.clamp(vpW, vpH, toolbarBottom.toFloat())
-            applyTransform()
+        } else {
+            transform.fitWidth(vpW, vpH, toolbarBottom.toFloat())
         }
+        applyTransform()
     }
 
     /**
@@ -230,14 +256,22 @@ class PageView @JvmOverloads constructor(
     }
 
     /**
-     * Zooms around [focalX]/[focalY] by [factor], pans by [dx]/[dy], clamps to
-     * the viewport and applies. Used by the two-finger gesture.
+     * Zooms around [zoomX]/[zoomY] (the PREVIOUS focal point) by [factor],
+     * then pans by [panX]/[panY] (current focal minus previous focal), then
+     * clamps to the viewport and applies. Used by the two-finger gesture.
      */
-    internal fun zoomAndPan(focalX: Float, focalY: Float, factor: Float, dx: Float, dy: Float) {
-        transform.zoomAround(focalX, focalY, factor)
-        transform.panBy(dx, dy)
+    internal fun zoomAndPan(
+        zoomX: Float,
+        zoomY: Float,
+        panX: Float,
+        panY: Float,
+        factor: Float
+    ) {
+        transform.zoomAround(zoomX, zoomY, factor)
+        transform.panBy(panX, panY)
         transform.clamp(viewportWidth.toFloat(), viewportHeight.toFloat(), toolbarBottom.toFloat())
         applyTransform()
+        userTransformed = true
     }
 
     /** The canvas's real viewport width (view size minus horizontal padding). */

@@ -35,6 +35,9 @@ class PageTouchController(
     private val twoFinger = TwoFingerGesture()
     private var prevFocal: TwoFingerGesture.FocalSpan? = null
 
+    /** True when the current single-finger gesture began on the sheet (stroke or erase started). */
+    private var active = false
+
     var eraserMode: Boolean = false
     var eraserRadiusPageUnits: Float = 0f
 
@@ -71,6 +74,7 @@ class PageTouchController(
                     // A second finger down while drawing: discard the live
                     // stroke (or pending erase) and switch to two-finger mode.
                     cancelCurrent()
+                    active = false
                     state = State.MULTI
                 }
                 // Re-baseline so the first two-finger move does not jump.
@@ -110,6 +114,7 @@ class PageTouchController(
                     return true
                 }
                 cancelCurrent()
+                active = false
                 state = State.IDLE
                 prevFocal = null
                 return true
@@ -121,6 +126,7 @@ class PageTouchController(
     private fun beginSingle(event: MotionEvent, index: Int) {
         val page = pageOf(event, index)
         if (!canvas.onSheet(page.x, page.y)) return
+        active = true
         if (eraserMode) {
             canvas.eraseUnder(page.x, page.y, eraserRadiusPageUnits)
             canvas.previousEraserPoint = PointF(page.x, page.y)
@@ -131,6 +137,8 @@ class PageTouchController(
     }
 
     private fun moveSingle(event: MotionEvent) {
+        if (!active) return
+
         if (eraserMode) {
             val radius = eraserRadiusPageUnits
             var px = canvas.previousEraserPoint?.x
@@ -158,6 +166,10 @@ class PageTouchController(
     }
 
     private fun endSingle(event: MotionEvent) {
+        val wasActive = active
+        active = false
+        if (!wasActive) return
+
         val page = pageOf(event, 0)
         if (eraserMode) {
             canvas.eraseUnder(page.x, page.y, eraserRadiusPageUnits)
@@ -166,7 +178,10 @@ class PageTouchController(
             canvas.previousEraserPoint = null
             canvas.invalidate()
             liveView.clearLiveStroke()
-        } else if (canvas.onSheet(page.x, page.y)) {
+        } else {
+            // Always commit even if the finger lifted off the sheet; off-sheet
+            // points are clipped on draw. Never leave an in-progress stroke
+            // uncommitted and uncancelled.
             renderer.addPoint(PointF(page.x, page.y))
             renderer.commitStroke(event.eventTime)
             canvas.onLivePathChanged()
@@ -174,7 +189,6 @@ class PageTouchController(
             canvas.invalidate()
             liveView.clearLiveStroke()
         }
-        host.scheduleAutosave()
     }
 
     /**
@@ -206,9 +220,12 @@ class PageTouchController(
             return
         }
         val factor = current.span / previous.span
+        // Zoom around the PREVIOUS focal, then pan by (current - previous) so
+        // the page point under the previous focal ends up under the current focal.
         host.zoomAndPan(
-            current.focalX, current.focalY, factor,
-            current.focalX - previous.focalX, current.focalY - previous.focalY
+            previous.focalX, previous.focalY,
+            current.focalX, current.focalY,
+            factor
         )
         prevFocal = current
     }

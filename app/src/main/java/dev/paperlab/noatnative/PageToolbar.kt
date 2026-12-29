@@ -22,7 +22,7 @@ class PageToolbar @JvmOverloads constructor(
     defStyleAttr: Int = 0,
     private val onUndo: () -> Unit = {},
     private val onRedo: () -> Unit = {},
-    private val onModeToggle: (Button) -> Unit = {},
+    private val onModeToggle: () -> Unit = {},
     private val onClear: () -> Unit = {},
     private val onCopy: () -> Unit = {},
     private val onSaveGallery: () -> Unit = {}
@@ -63,7 +63,7 @@ class PageToolbar @JvmOverloads constructor(
 
         undoButton = button(context.getString(R.string.toolbar_undo)) { onUndo() }
         redoButton = button(context.getString(R.string.toolbar_redo)) { onRedo() }
-        modeButton = button(context.getString(R.string.toolbar_pen)) { bt -> onModeToggle(bt) }
+        modeButton = button(context.getString(R.string.toolbar_pen)) { _ -> onModeToggle() }
         val clearButton = button(context.getString(R.string.toolbar_clear)) { onClear() }
         val copyButton = button(context.getString(R.string.toolbar_copy)) { onCopy() }
         copyButton.setOnLongClickListener { onCopyLongClick() }
