@@ -1,5 +1,72 @@
 # Changelog
 
+## 1.8.1 (2026-12-29) — Page-space zoom review fixes
+
+### Fixed
+- `PageView.loadPage` no longer calls `fitWidth` while width/height are 0. The
+  sheet is fit to the real viewport on the first `onSizeChanged` (w>0 and h>0)
+  using the canvas's real viewport minus padding; later sizes only re-clamp,
+  so the user's zoom/pan is never reset.
+- Touch coordinates are converted to canvas-local space (subtracting
+  paddingLeft/paddingTop) before `screenToPage`, so ink lands exactly under
+  the finger even with system-bar insets.
+- Replaced `onTouchEvent` with an explicit IDLE / SINGLE / MULTI state machine
+  (`PageTouchController`). A second pointer down while drawing cancels the live
+  stroke / pending erase and enters MULTI; MULTI ignores pen/eraser input until
+  the last finger is up and never commits anything.
+- Implemented two-finger zoom + pan without `ScaleGestureDetector`: focal point
+  and span from the pure `TwoFingerGesture` class, factor = span/prevSpan,
+  `zoomAround` + `panBy`, clamp, apply; re-baseline on pointer down/up.
+- Live-stroke dirty rects now invalidate `LiveStrokeView` (not canvas), with
+  `invalidatePageRect` mapping page bounds to screen through the transform,
+  outset by pen width × scale + 2 px (floor left/top, ceil right/bottom).
+  `InkCanvasView.invalidatePageRect` uses floor/ceil + 1 px outset. Zoom/pan
+  fully invalidate both views.
+- Fixed the quarantine bug: `?: { PageStorage.quarantineInvalid(context) }` was
+  a lambda that never ran; it is now `?: run { ... }` so an invalid or v1 page
+  is renamed to page.noat.bad.
+- Guarded `ViewTransform.screenToPage` against a non-positive scale.
+- Restored normal formatting (one statement per line, no semicolons,
+  descriptive names) and KDocs in `PageView`; extracted the toolbar into
+  `PageToolbar.kt` and touch handling into `PageTouchController.kt`; removed
+  unused imports.
+- Touch/history regressions: restored `canvas.onHistoryChanged` (refreshes the
+  toolbar and is the single autosave trigger after drawing/erasing, so Undo/Redo
+  enable); tracked an `active` flag so an off-sheet ACTION_DOWN no longer draws a
+  ghost line from the page corner and a stroke that ends off the sheet is always
+  committed; re-fit/clamp in the insets listener once padding is applied;
+  zoom+pan now zooms around the previous focal point and pans by the focal delta.
+- Fixed dead toolbar buttons: `onInterceptTouchEvent` was intercepting
+  ACTION_UP/CANCEL, stealing the UP from the toolbar's buttons so `performClick`
+  never fired. A gesture starting on the toolbar is now left to the toolbar for
+  its whole duration (including UP/CANCEL); every other gesture is intercepted
+  for drawing.
+- Restored the Copy long-press metrics-overlay toggle, dropped by the toolbar
+  extraction.
+
+### Added
+- Unit tests: `ViewTransform` clamp (min/max scale, pan limits both axes, sheet
+  centered when smaller than the viewport) and `TwoFingerGesture` (pure pan,
+  pure zoom, zoom+pan, diagonal span).
+
+## 1.8.0 (2026-12-29) — B5 page space + pinch zoom
+
+### Added
+- Fixed B5 sheet (PAGE_WIDTH = 499 pt, PAGE_HEIGHT = 709 pt) in page space; all strokes, ruling, margin, pen width (1 pt) and eraser radius (10 dp converted via scale) live in page units.
+- `ViewTransform` (pure Kotlin, no Android imports): fit-width, zoom-around-focus-point, pan, clamp, screen<->page conversion.
+- Pinch zoom with two fingers around the focus point; two-finger pan with the midpoint. Single-finger draw/erase. A second pointer down discards any in-progress stroke and pending erase.
+- Surround color (`paper_surround`, #D9D3C7) fills the area around the sheet.
+- `PageFile` format v2: header stores pageWidth/pageHeight; v1 files are rejected (decode returns null, corrupt file renamed to page.noat.bad).
+- Full-page PNG export at 200 DPI via `renderPageBitmap(dpi)`; size helper `exportSize()` unit-tested.
+- `GallerySaver`: `onResult` posted to the main handler (async callbacks never touch UI off-thread); MediaStore row deleted when PNG compress fails.
+
+### Changed
+- `PaperRenderer`: drawing in page units, anti-aliased ruling (7 mm spacing), margin at 31 pt.
+- `CanvasStrokeRenderer`: simplification tolerance 0.2 pt, chunk extent 120 pt.
+- `LiveStrokeView`: draws under the same view transform as the canvas.
+- `AGENTS.md`: coordinate space is page space; new async-callback rule; pinch/zoom known limit added.
+- Version bump 1.7.2 -> 1.8.0 (`versionCode` default 19 -> 20)
+
 ## 1.7.2 (2026-12-29) — Save to gallery
 
 ### Added

@@ -8,7 +8,9 @@ import android.graphics.RectF
 import android.graphics.Rect
 import android.os.SystemClock
 import dev.paperlab.noatnative.chunk
-import dev.paperlab.noatnative.DEFAULT_MAX_EXTENT
+import dev.paperlab.noatnative.CHUNK_MAX_EXTENT_PT
+import dev.paperlab.noatnative.PEN_WIDTH_PT
+import dev.paperlab.noatnative.SIMPLIFY_TOLERANCE_PT
 import kotlin.math.max
 import kotlin.math.min
 
@@ -17,23 +19,28 @@ import kotlin.math.min
  *
  * Finished strokes live in [StrokeStore] as retained [Path]s, each built once
  * at commit time from the Ramer–Douglas–Peucker simplified point list
- * ([Simplify], tolerance 0.4 px; first and last points kept). Each finished
- * stroke is also split into [DrawChunk]s ([chunk], default extent 256 px)
- * whose bounding boxes are small enough for per-chunk culling: long strokes
- * are no longer replayed in full when only a small dirty rect is redrawn.
- * Segments longer than the chunk extent are subdivided with interpolated
- * points, which exist only in the drawing chunks, never in
- * [FinishedStrokeGeometry.points]. [drawFinished] draws each chunk whose
- * bounds intersect the canvas clip (using [Canvas.getClipBounds], which works
- * on all API levels), skipping the rest. The live stroke is built
- * incrementally in [livePath] with no per-event list copies.
+ * ([Simplify], tolerance [SIMPLIFY_TOLERANCE_PT] page units; first and last
+ * points kept). Each finished stroke is also split into [DrawChunk]s
+ * ([chunk], max extent [CHUNK_MAX_EXTENT_PT] page units) whose bounding boxes
+ * are small enough for per-chunk culling. Segments longer than the chunk
+ * extent are subdivided with interpolated points, which exist only in the
+ * drawing chunks, never in [FinishedStrokeGeometry.points].
+ * [drawFinished] draws each chunk whose bounds intersect the canvas clip
+ * (using [Canvas.getClipBounds], which works on all API levels), skipping the
+ * rest. The live stroke is built incrementally in [livePath] with no
+ * per-event list copies.
+ *
+ * All coordinates are page units (B5 PDF points). The canvas is expected to
+ * already carry the [ViewTransform] (translate + scale + clip to the sheet)
+ * when [drawFinished] is called; [Canvas.getClipBounds] then returns page
+ * coordinates, so culling keeps working.
  */
 class CanvasStrokeRenderer : StrokeRenderer {
     private val store = StrokeStore()
     private val livePath = Path()
     private val livePoints = ArrayList<PointF>()
     private val color = 0xFF000000.toInt()
-    private val width = 2.0f
+    private val width = PEN_WIDTH_PT
 
     /** Bounds of points added since the last [takeDirtyBounds], expanded by [width]. */
     private val dirtyBounds = RectF()
@@ -80,7 +87,7 @@ class CanvasStrokeRenderer : StrokeRenderer {
             // Simplify before building the retained geometry; keep first and last points.
             val kept = Simplify.simplify(
                 livePoints,
-                Simplify.DEFAULT_TOLERANCE_PX,
+                SIMPLIFY_TOLERANCE_PT,
                 { it.x },
                 { it.y }
             )
@@ -273,7 +280,7 @@ class CanvasStrokeRenderer : StrokeRenderer {
 
     /** Bounding rect of [points], expanded by half the stroke width. */
     private fun strokeBounds(points: List<PointF>, width: Float): RectF {
-        val pure = dev.paperlab.noatnative.strokeBounds(points, width, { it.x }, { it.y })
+        val pure = strokeBounds(points, width, { it.x }, { it.y })
             ?: return RectF(0f, 0f, 0f, 0f)
         return RectF(pure.minX, pure.minY, pure.maxX, pure.maxY)
     }
@@ -296,12 +303,12 @@ class CanvasStrokeRenderer : StrokeRenderer {
             }
         }
 
-    /** Splits [pts] into [DrawChunk]s whose bounds stay within [DEFAULT_MAX_EXTENT].
+    /** Splits [pts] into [DrawChunk]s whose bounds stay within [CHUNK_MAX_EXTENT_PT].
      *  Each chunk's bounds are expanded by [strokeWidth] — the stroke's own
      *  width, not the renderer's current pen width — so a loaded stroke whose
      *  width differs from the pen width still gets correctly expanded chunks. */
     private fun buildDrawChunks(pts: List<PointF>, strokeWidth: Float): List<DrawChunk> =
-        chunk(pts, DEFAULT_MAX_EXTENT, { it.x }, { it.y }, { x, y -> PointF(x, y) }).map { cpts ->
+        chunk(pts, CHUNK_MAX_EXTENT_PT, { it.x }, { it.y }, { x, y -> PointF(x, y) }).map { cpts ->
             DrawChunk(buildPath(cpts), strokeBounds(cpts, strokeWidth))
         }
 

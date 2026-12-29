@@ -3,7 +3,6 @@ package dev.paperlab.noatnative
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.max
 
 /** Unit tests for the pure paper-rendering helpers in [PaperRenderer]. */
 public class PaperRendererTest {
@@ -11,9 +10,8 @@ public class PaperRendererTest {
     private val spacing = 100f
 
     @Test
-    public fun ruledLineSpacing402YdpiIsAbout110Point8Px() {
-        val px = ruledLineSpacing(402f)
-        assertEquals(110.8f, px, 0.1f)
+    public fun ruledLineSpacingPt() {
+        assertTrue(kotlin.math.abs(RULING_SPACING_PT - 19.84f) < 0.01f)
     }
 
     @Test
@@ -88,7 +86,7 @@ public class PaperRendererTest {
         // (y = 332.4) is the first drawn line. Line indices count from the top
         // of the page, so spacing is unchanged.
         val contentTopPx = 300f
-        val effectiveTop = max(contentTopPx - 1f, 0f) // the 1 px clip widening applied in drawRuledLines
+        val effectiveTop = kotlin.math.max(contentTopPx - 1f, 0f) // the 1 px clip widening applied in drawRuledLines
         val first = firstLineIndex(effectiveTop, spacing) // ceil(299 / 110.8) = 3
         assertEquals(3, first)
         // Sanity: without the toolbar cull, line 1 (y = 110.8) would be first.
