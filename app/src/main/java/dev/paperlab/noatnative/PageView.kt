@@ -35,10 +35,7 @@ import java.util.concurrent.Executors
  * [StrokeRenderer]. Frame metrics are drawn at most once per second, below the
  * toolbar so the buttons do not hide them.
  *
- * Clear, Copy-results and Save-to-gallery buttons live in the slim toolbar
- * strip below the status bar/display cutout; buttons size to their content
- * and the row scrolls when they do not fit. Gallery saves run off the UI
- * thread via [GallerySaver] and report with a toast.
+ * Clear/Copy/Save-to-gallery buttons live in the toolbar strip; row scrolls when they don't fit; gallery saves report via toast.
  */
 class PageView @JvmOverloads constructor(
     context: Context,
@@ -135,7 +132,8 @@ class PageView @JvmOverloads constructor(
 
         refreshToolbar()
 
-        // Load the saved page before the first draw; no empty-page flash.
+        // Load the saved page before the first draw so there is no visible
+        // flash of an empty page.
         loadPage()
 
         // Edge-to-edge: the window draws under the system bars; we read insets
@@ -152,11 +150,7 @@ class PageView @JvmOverloads constructor(
         }
     }
 
-    /**
-     * Builds the toolbar: one slim opaque strip pinned below the status bar
-     * and display cutout (window insets). Buttons size to their content and
-     * the row scrolls when they do not fit (large font scale, landscape).
-     */
+    /** Builds the toolbar: slim strip below status bar/display cutout; buttons size to content; row scrolls when they don't fit. */
     private fun buildToolbar(): HorizontalScrollView {
         val height = resources.getDimension(R.dimen.toolbar_height).toInt()
 
@@ -235,7 +229,8 @@ class PageView @JvmOverloads constructor(
             scheduleAutosave()
         }
         val copy = button(context.getString(R.string.toolbar_copy)) { _ ->
-            // Tap copies results; long-press toggles the measurement overlay.
+            // A normal tap copies the results JSON. Long-press toggles the
+            // measurement overlay (registered below).
             results.copy()
         }
 
@@ -255,6 +250,8 @@ class PageView @JvmOverloads constructor(
                 return@button
             }
             if (!gallerySaver.save(bitmap) { toastGallery(it) }) {
+                // API < 29: request the legacy storage permission; the result
+                // continues the save via onGallerySavePermissionResult.
                 (context as Activity).requestPermissions(
                     arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
                     GALLERY_SAVE_REQUEST_CODE
@@ -273,7 +270,8 @@ class PageView @JvmOverloads constructor(
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, height)
             setBackgroundResource(R.drawable.toolbar_background)
             addView(row)
-            // Scrolls when buttons cannot fit at their minimum width.
+            // Row is at least as wide as the screen; it scrolls when the
+            // buttons cannot fit at their minimum width.
             isFillViewport = true
         }
         return scroll

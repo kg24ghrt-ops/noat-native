@@ -61,12 +61,18 @@ class GallerySaver private constructor(
      */
     fun save(bitmap: Bitmap, onResult: (Boolean) -> Unit): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            executor.execute { mainHandler.post { onResult(saveViaMediaStore(bitmap)) } }
+            executor.execute {
+                val ok = saveViaMediaStore(bitmap)
+                mainHandler.post { onResult(ok) }
+            }
             true
         } else if (appContext.checkSelfPermission(
             android.Manifest.permission.WRITE_EXTERNAL_STORAGE
         ) == PackageManager.PERMISSION_GRANTED) {
-            executor.execute { mainHandler.post { onResult(saveLegacy(bitmap)) } }
+            executor.execute {
+                val ok = saveLegacy(bitmap)
+                mainHandler.post { onResult(ok) }
+            }
             true
         } else {
             pending = bitmap to onResult
@@ -82,7 +88,10 @@ class GallerySaver private constructor(
     fun onStoragePermissionResult(granted: Boolean) {
         val (bitmap, onResult) = pending ?: return
         pending = null
-        if (granted) executor.execute { mainHandler.post { onResult(saveLegacy(bitmap)) } } else mainHandler.post { onResult(false) }
+        if (granted) executor.execute {
+            val ok = saveLegacy(bitmap)
+            mainHandler.post { onResult(ok) }
+        } else mainHandler.post { onResult(false) }
     }
 
     /** `noat-20261229-061530.png` style name, unique per second. */

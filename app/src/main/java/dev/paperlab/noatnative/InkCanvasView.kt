@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
-import dev.paperlab.noatnative.penPaint
 import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.MotionEvent

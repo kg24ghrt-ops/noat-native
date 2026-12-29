@@ -7,12 +7,6 @@ import android.graphics.Path
 import android.util.AttributeSet
 import android.view.View
 
-/**
- * Renders the live (in-progress) stroke.
- *
- * Draws the renderer's [CanvasStrokeRenderer.inProgressPath] by reference, so
- * the touch path appends incrementally with no list copies.
- */
 /** Pen style shared by the live-stroke view and the page export paint. */
 val penColor: Int = 0xFF000000.toInt()
 val penWidth: Float = 2.0f
@@ -26,6 +20,12 @@ fun penPaint(): Paint = Paint().apply {
     strokeWidth = penWidth
 }
 
+/**
+ * Renders the live (in-progress) stroke.
+ *
+ * Draws the renderer's [CanvasStrokeRenderer.inProgressPath] by reference, so
+ * the touch path appends incrementally with no list copies.
+ */
 class LiveStrokeView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
