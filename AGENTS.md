@@ -79,12 +79,16 @@ this PR.
 
 - M1 — page+ink+measurement: done (PR #2).
 - M2 — undo/redo/eraser: done (PR #6).
-- M3 — save/load: done (this PR). `.noat` file format (docs/FORMAT.md), PageFile (pure Kotlin encode/decode, never throws), PageStorage (atomic temp-file + rename with fsync), dirty-flag save on `onStop`, load before first draw (no empty-page flash), Clear marks dirty; Copy results gains saveMs/loadMs/fileBytes; debounced autosave 3s after last change; corrupt page.noat renamed to page.noat.bad; undo/redo mark dirty; load once in PageView.init (not on onStart).
+- M3 — save/load: done. `.noat` file format (docs/FORMAT.md), PageFile (pure Kotlin encode/decode, never throws), PageStorage (atomic temp-file + rename with fsync), dirty-flag save on `onStop`, load before first draw (no empty-page flash), Clear marks dirty; Copy results gains saveMs/loadMs/fileBytes; debounced autosave 3s after last change; corrupt page.noat renamed to page.noat.bad; undo/redo mark dirty; load once in PageView.init (not on onStart).
+- M4 — typed text: done (this PR). TEXT tool (tap to write/edit on the rules), one linear history over strokes AND text (add/replace/erase text), eraser hits text, `.noat` format v3 (text section after the strokes; v2 still readable, v1 rejected), shared screen/export draw path, keyboard-aware editing. Body items start at `TEXT_START_X_PT` (just inside the red margin line, `MARGIN_X_PT + 4`); margin-strip items start at `TEXT_MARGIN_START_X_PT`; tap targeting is by line band on the same side of the margin line, so a margin note and a body item can share one rule. No bitmap caches, no Rust.
 - Rust: only later if a measured need appears (rule 6). No Rust in this PR.
 
 ## Invariants
 
 - Every change to the stroke list (add, erase, undo, redo, clear) marks the page dirty.
+- Typed text goes through the SAME single linear history as strokes: add text, replace text (old item -> new item at the same position) and erase text are undoable/redoable actions interleaved with stroke actions; every text change marks the page dirty and bumps the revision.
+- The draft of an open text edit is NEVER in the store and NEVER in history. Any open edit is committed (idempotently) before any snapshot/save (onStop/onPause), before a tool change and before any toolbar action; an unchanged or blank commit never dirties the page.
+- No bitmap caches for text (or ink): only retained line layout — wrapped-line ranges with per-line page-space bounds, computed ONCE at commit or load. Lines past the last ruled line are clipped by the sheet clip, never cached.
 - The saved page is loaded exactly once per process, before the first draw. Returning from the background never reloads from disk and never resets undo/redo history.
 - Saves never block the UI thread. A completed save may only mark the page clean for the revision it captured.
 - Every input path (down, move, up, cancel) is handled for every tool, including cancel and taps without moves.
@@ -94,3 +98,5 @@ this PR.
 Pages with very many long, overlapping strokes (dense full-page scribbling) can miss the 120 Hz frame budget of the target phone and run at an effective 60 fps. Measured with dumpsys gfxinfo: the cost is render-side path replay ('Slow issue draw commands', GPU median about 7 ms), not app code. Accepted, and not noticeable in normal use. Do NOT add bitmap caches, custom GPU rendering or Rust to address it. Cheap levers if it is ever needed: a 60 Hz refresh-rate hint (window.attributes.preferredRefreshRate), a higher simplification tolerance with quadTo smoothing, bevel joins, a smaller chunk extent.
 
 Pinch/zoom redraws the full page at each frame (no bitmap caches); dense pages may drop below 120 Hz while zooming/panning. Accepted for normal use.
+
+Typed text re-rasterises on every pinch frame (no bitmap caches, by rule): pages with much text may drop below 120 Hz while zooming/panning. Accepted for normal use; the draft is laid out once per keystroke, not per frame.

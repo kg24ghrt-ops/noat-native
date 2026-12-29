@@ -10,11 +10,12 @@ import android.widget.LinearLayout
 import androidx.core.content.ContextCompat
 
 /**
- * The page toolbar: Undo, Redo, Pen/Eraser mode, Clear, Copy, Save to gallery.
+ * The page toolbar: Undo, Redo, tool cycle (Pen/Eraser/Text), Clear, Copy,
+ * Save to gallery.
  *
  * Built with one statement per line and no compressed formatting. The caller
  * ([PageView]) supplies the per-button callbacks and refreshes the enabled /
- * active state through [setCanUndo], [setCanRedo] and [setEraserMode].
+ * active state through [setCanUndo], [setCanRedo] and [setTool].
  */
 class PageToolbar @JvmOverloads constructor(
     context: Context,
@@ -35,7 +36,7 @@ class PageToolbar @JvmOverloads constructor(
     /** Redo button, exposed so [PageView.refreshToolbar] can toggle its enabled state. */
     val redoButton: Button
 
-    /** Pen / eraser mode button, exposed so [PageView.refreshToolbar] can toggle its background. */
+    /** Tool button (cycles Pen -> Eraser -> Text), exposed so [PageView.refreshToolbar] can refresh it. */
     val modeButton: Button
 
     private val h: Int = context.resources.getDimension(R.dimen.toolbar_height).toInt()
@@ -110,11 +111,20 @@ class PageToolbar @JvmOverloads constructor(
         redoButton.isEnabled = canRedo
     }
 
-    /** Sets the Pen/Eraser mode visual state. */
-    fun setEraserMode(eraserMode: Boolean) {
+    /**
+     * Sets the tool visual state: the button shows the current tool name and
+     * gets the active background when the tool is not Pen.
+     */
+    fun setTool(tool: Tool) {
         modeButton.setBackgroundResource(
-            if (eraserMode) R.drawable.button_ripple_active else R.drawable.button_ripple
+            if (tool == Tool.PEN) R.drawable.button_ripple else R.drawable.button_ripple_active
         )
-        modeButton.text = context.getString(if (eraserMode) R.string.toolbar_eraser else R.string.toolbar_pen)
+        modeButton.text = context.getString(
+            when (tool) {
+                Tool.PEN -> R.string.toolbar_pen
+                Tool.ERASER -> R.string.toolbar_eraser
+                Tool.TEXT -> R.string.toolbar_text
+            }
+        )
     }
 }

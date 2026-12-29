@@ -28,7 +28,14 @@ class MainActivity : AppCompatActivity() {
         // state, losing any unsaved work.
     }
 
+    override fun onPause() {
+        // Commit any open text edit BEFORE the page snapshot for saving.
+        page.commitPendingTextEdit()
+        super.onPause()
+    }
+
     override fun onStop() {
+        page.commitPendingTextEdit()
         page.savePageIfDirty()
         page.cancelAutosave()
         super.onStop()

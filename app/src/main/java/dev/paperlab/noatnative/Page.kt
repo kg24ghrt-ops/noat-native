@@ -30,6 +30,40 @@ const val FIRST_RULED_LINE_INDEX: Int = 2
 /** Pen stroke width in page units (1.0 pt). */
 const val PEN_WIDTH_PT: Float = 1f
 
+/** Typed-text size in page units (12 pt). Fixed style: black ink, Typeface.DEFAULT. */
+const val TEXT_SIZE_PT: Float = 12f
+
+/**
+ * Baseline lift above the ruled line in page units (about 2.5 pt): the
+ * baseline of ruled line i sits at `i * RULING_SPACING_PT - BASELINE_LIFT_PT`,
+ * so the written text rests on the rule.
+ */
+const val BASELINE_LIFT_PT: Float = 2.5f
+
+/**
+ * Left edge of body text in page units: just inside the margin line,
+ * `MARGIN_X_PT + 4` (about 35 pt).
+ */
+const val TEXT_START_X_PT: Float = MARGIN_X_PT + 4f
+
+/** Left edge of a margin-strip text item in page units. */
+const val TEXT_MARGIN_START_X_PT: Float = 6f
+
+/**
+ * Right inset of the text area in page units: a text item at x wraps at
+ * width `PAGE_WIDTH - TEXT_WIDTH_INSET_PT - x`.
+ */
+const val TEXT_WIDTH_INSET_PT: Float = 8f
+
+/**
+ * Maximum characters of one text item accepted from the keyboard
+ * ([TextInputView] installs an `InputFilter.LengthFilter` with it). Worst
+ * case 4 UTF-8 bytes per char -> 16_000 bytes, safely under
+ * [PageFile.MAX_TEXT_BYTES] (20_000), so a committed item can never exceed
+ * the on-disk limit.
+ */
+const val MAX_TEXT_CHARS: Int = 4000
+
 /** Ramer–Douglas–Peucker simplification tolerance in page units (0.2 pt). */
 const val SIMPLIFY_TOLERANCE_PT: Float = 0.2f
 

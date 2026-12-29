@@ -2,34 +2,24 @@ package dev.paperlab.noatnative
 
 import android.app.Activity
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.Window
-import android.view.Window.OnFrameMetricsAvailableListener
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
-import java.util.concurrent.Executors
 
 /**
- * The page view: a fill-the-screen drawing surface with edge-to-edge window-inset
- * handling, live + finished ink, pinch zoom / pan, and the toolbar.
- *
- * Coordinate space: page space (B5 sheet points); screen pixels only exist inside
- * [ViewTransform]. Touch is converted from view space to page space after
- * subtracting the page padding so ink lands under the finger.
- *
- * Children: [canvas] (finished strokes), [liveView] (live stroke) and a
- * [PageToolbar] on top. [onInterceptTouchEvent] routes touch: a gesture starting
- * on the toolbar belongs to the toolbar; every other gesture goes to
- * [PageTouchController] (IDLE / SINGLE / MULTI state machine).
+ * Page view: fill-the-screen drawing surface with edge-to-edge window insets
+ * ([PageInsets]), live + finished ink, pinch zoom/pan, and the toolbar.
+ * Coordinate space: page space (B5 sheet points); screen px only exist inside
+ * [ViewTransform]; touch converts view -> page space after subtracting the
+ * page padding. Children: [canvas], [liveView], a hidden text input,
+ * [PageToolbar] on top; toolbar-started gestures belong to the toolbar, all
+ * others to [PageTouchController]. The active tool lives here; text edit
+ * sessions live in [TextEditController].
  */
 class PageView @JvmOverloads constructor(
     context: Context,
@@ -46,29 +36,29 @@ class PageView @JvmOverloads constructor(
     /** "Copy results" clipboard builder. */
     private val results = ResultsCopier(context, tracker, renderer)
 
-    /** Pure page <-> screen transform. Owned here, applied to both child views. */
-    private val transform = ViewTransform()
+    /** Off-thread page save + debounced autosave (snapshot on main, encode/write off-thread). */
+    private val saver = PageSaver(context, renderer, results)
+
+    /** Pure page <-> screen transform. Owned here, applied to both child views; used by [PageInsets]. */
+    internal val transform = ViewTransform()
 
     /** Gallery save helper (off-thread PNG encode + MediaStore write). */
     private val gallerySaver = GallerySaver.create(context)
 
-    /** Whether the eraser tool is currently active. */
-    private var eraserMode = false
+    /** The active tool (Pen / Eraser / Text); the toolbar button cycles it. */
+    private var tool = Tool.PEN
+
+    /** Open text edit session (draft + hidden input + idempotent commit). */
+    private lateinit var editController: TextEditController
+
+    /** Window-inset handling (system bars + IME), extracted to [PageInsets]. */
+    private lateinit var pageInsets: PageInsets
 
     /** Bottom edge of the toolbar overlay, in view pixels (contentTop for the sheet). */
-    private var toolbarBottom = 0
+    internal var toolbarBottom = 0
 
-    /** Last time the metrics UI was refreshed (ms). */
-    private var lastMetricsUiMs = 0L
-
-    /** Whether frame metrics have been started. */
-    private var frameMetricsStarted = false
-
-    /** True once the first fit-width transform has been applied. */
-    private var fitted = false
-
-    /** True once the user has zoomed or panned (preserves their transform on later viewport changes). */
-    private var userTransformed = false
+    /** Frame-metrics listener; created in init with the activity window. */
+    private lateinit var frameMetricsWatcher: FrameMetricsWatcher
 
     /** Finished-stroke drawing surface. */
     private val canvas = InkCanvasView(context)
@@ -76,7 +66,7 @@ class PageView @JvmOverloads constructor(
     /** Live (in-progress) stroke drawing surface. */
     private val liveView = LiveStrokeView(context)
 
-    /** Top toolbar (Undo, Redo, Pen/Eraser, Clear, Copy, Save to gallery). */
+    /** Top toolbar (Undo, Redo, tool cycle, Clear, Copy, Save to gallery). */
     private lateinit var toolbar: PageToolbar
 
     /** Touch / gesture state machine. */
@@ -103,40 +93,63 @@ class PageView @JvmOverloads constructor(
         toolbarBottom = resources.getDimension(R.dimen.toolbar_height).toInt()
         canvas.toolbarBottom = toolbarBottom
 
+        // Hidden text input for edit sessions; added UNDER the toolbar so its
+        // 1x1 px can never steal a touch from a button.
+        editController = TextEditController(
+            context,
+            TextLayoutEngine(),
+            renderer,
+            canvas,
+            ensureLineVisible = { pageInsets.ensureLineVisible(it) },
+            onPageChanged = {
+                canvas.invalidate()
+                canvas.onHistoryChanged()
+            }
+        )
+        addView(editController.inputView)
+
         toolbar = PageToolbar(
             context,
             onUndo = {
-                val changed = renderer.undo()
-                if (changed.isNotEmpty()) {
-                    invalidateChanged(changed.toTypedArray())
+                commitTextEdit()
+                val change = renderer.undoPage()
+                if (!change.isEmpty) {
+                    canvas.invalidateStrokes(change.strokes)
+                    canvas.invalidateTexts(change.texts)
                     refreshToolbar()
                     scheduleAutosave()
                 }
             },
             onRedo = {
-                val restored = renderer.redo()
-                if (restored.isNotEmpty()) {
-                    invalidateChanged(restored.toTypedArray())
+                commitTextEdit()
+                val change = renderer.redoPage()
+                if (!change.isEmpty) {
+                    canvas.invalidateStrokes(change.strokes)
+                    canvas.invalidateTexts(change.texts)
                     refreshToolbar()
                     scheduleAutosave()
                 }
             },
             onModeToggle = {
-                eraserMode = !eraserMode
-                touchController.eraserMode = eraserMode
-                toolbar.setEraserMode(eraserMode)
+                // Changing tool commits any open text edit first.
+                commitTextEdit()
+                tool = tool.next()
+                touchController.tool = tool
+                toolbar.setTool(tool)
                 refreshToolbar()
             },
             onClear = {
+                commitTextEdit()
                 renderer.clear()
                 liveView.clearLiveStroke()
                 tracker.reset()
-                lastMetricsUiMs = 0L
+                if (::frameMetricsWatcher.isInitialized) frameMetricsWatcher.resetUiThrottle()
                 canvas.setMetrics(FrameStats.EMPTY, 0L, 0)
                 refreshToolbar()
                 scheduleAutosave()
             },
             onCopy = {
+                commitTextEdit()
                 results.copy()
             },
             onCopyLongPress = {
@@ -144,6 +157,7 @@ class PageView @JvmOverloads constructor(
                 canvas.invalidate()
             },
             onSaveGallery = {
+                commitTextEdit()
                 val bm = canvas.renderPageBitmap(EXPORT_DPI)
                 if (bm == null) {
                     toastGallery(false)
@@ -177,26 +191,24 @@ class PageView @JvmOverloads constructor(
             scheduleAutosave()
         }
 
-        touchController = PageTouchController(transform, canvas, renderer, liveView, this)
+        touchController = PageTouchController(transform, canvas, renderer, liveView, this, editController)
+        pageInsets = PageInsets(this, touchController, editController)
 
         // Load exactly once, before the first draw. fitWidth is intentionally
         // NOT applied here: the view has no size yet, so the sheet would be
         // fit to a zero viewport. fitWidth happens on the first onSizeChanged.
         loadPage()
 
+        // Frame metrics: real TOTAL_DURATION frame times feed the tracker;
+        // the overlay samples at most about once per second on the main thread.
+        frameMetricsWatcher = FrameMetricsWatcher((context as Activity).window, tracker) { snapshot ->
+            canvas.setMetrics(snapshot, renderer.lastInputDelayMs, renderer.finishedStrokes.size)
+        }
+        frameMetricsWatcher.start()
+
         WindowCompat.setDecorFitsSystemWindows((context as Activity).window, false)
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            touchController.paddingLeft = bars.left
-            touchController.paddingTop = bars.top
-            // The first onSizeChanged can run before insets set the padding, so
-            // fitWidth may have used the wrong viewport. Re-fit or clamp now.
-            refitOrClamp()
-            if (!frameMetricsStarted) {
-                frameMetricsStarted = true
-                startFrameMetrics()
-            }
+            pageInsets.apply(insets)
             insets
         }
     }
@@ -239,18 +251,12 @@ class PageView @JvmOverloads constructor(
      * non-empty viewport, then re-fit if the user has not transformed (adapts to
      * insets/rotation) or clamp to preserve the user's zoom/pan.
      */
-    private fun refitOrClamp() {
-        val vpW = viewportWidth.toFloat()
-        val vpH = viewportHeight.toFloat()
-        if (vpW <= 0f || vpH <= 0f) return
-        if (!fitted) {
-            transform.fitWidth(vpW, vpH, toolbarBottom.toFloat())
-            fitted = true
-        } else if (userTransformed) {
-            transform.clamp(vpW, vpH, toolbarBottom.toFloat())
-        } else {
-            transform.fitWidth(vpW, vpH, toolbarBottom.toFloat())
-        }
+    internal fun refitOrClamp() {
+        transform.refitOrClamp(
+            viewportWidth.toFloat(),
+            viewportHeight.toFloat(),
+            toolbarBottom.toFloat()
+        )
         applyTransform()
     }
 
@@ -277,7 +283,7 @@ class PageView @JvmOverloads constructor(
         transform.panBy(panX, panY)
         transform.clamp(viewportWidth.toFloat(), viewportHeight.toFloat(), toolbarBottom.toFloat())
         applyTransform()
-        userTransformed = true
+        transform.userTransformed = true
     }
 
     /** The canvas's real viewport width (view size minus horizontal padding). */
@@ -288,22 +294,10 @@ class PageView @JvmOverloads constructor(
     internal val viewportHeight: Int
         get() = (height - paddingTop - paddingBottom).coerceAtLeast(0)
 
-    /**
-     * Invalidates the union of [strokes]' bounds on the canvas (finished
-     * strokes), expanded by each stroke's width and mapped through the
-     * transform. Used by Undo / Redo and by restoring an erased drag.
-     */
-    internal fun invalidateChanged(strokes: Array<FinishedStrokeGeometry>) {
-        if (strokes.isEmpty()) return
-        invalidateStrokeBounds(strokes.toList()) { left, top, right, bottom ->
-            canvas.invalidatePageRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
-        }
-    }
-
     private fun refreshToolbar() {
         toolbar.setCanUndo(renderer.canUndo)
         toolbar.setCanRedo(renderer.canRedo)
-        toolbar.setEraserMode(eraserMode)
+        toolbar.setTool(tool)
     }
 
     private fun toastGallery(success: Boolean) {
@@ -321,75 +315,31 @@ class PageView @JvmOverloads constructor(
      * non-empty. An invalid or v1 page is renamed to page.noat.bad via quarantine.
      */
     fun loadPage() {
-        val start = SystemClock.uptimeMillis()
-        val loaded = PageStorage.load(context)
-        val fileBytes = loaded?.size?.toLong() ?: -1L
-        loaded?.let { bytes ->
-            PageFile.decode(bytes)?.let { pageData ->
-                renderer.loadPage(pageData.strokes)
-                applyTransform()
-            } ?: run {
-                PageStorage.quarantineInvalid(context)
-            }
-        }
-        results.onLoad(SystemClock.uptimeMillis() - start, fileBytes)
+        PageLoader.load(context, renderer, results) { applyTransform() }
     }
 
     /** Saves the page if dirty, off the UI thread. */
     fun savePageIfDirty() {
-        if (!renderer.isDirty) return
-        val strokes = renderer.snapshotPage()
-        val rev = renderer.revision
-        saveExecutor.execute {
-            val encodeStart = SystemClock.uptimeMillis()
-            val bytes = PageFile.encode(strokes)
-            val encodeMs = SystemClock.uptimeMillis() - encodeStart
-            val writeStart = SystemClock.uptimeMillis()
-            val saved = PageStorage.save(context, bytes)
-            val writeMs = SystemClock.uptimeMillis() - writeStart
-            val saveMs = SystemClock.uptimeMillis() - encodeStart
-            mainHandler.post {
-                if (saved) {
-                    renderer.markSavedIfRevision(rev)
-                    results.onSave(saveMs, encodeMs, writeMs, bytes.size.toLong())
-                } else {
-                    results.onSave(saveMs, encodeMs, writeMs, -1)
-                }
-            }
-        }
+        saver.saveIfDirty()
     }
 
     fun cancelAutosave() {
-        mainHandler.removeCallbacks(autosaveRunnable)
+        saver.cancelPending()
     }
 
     internal fun scheduleAutosave() {
-        mainHandler.removeCallbacks(autosaveRunnable)
-        mainHandler.postDelayed(autosaveRunnable, AUTOSAVE_DELAY_MS)
+        saver.schedule()
     }
 
-    private val autosaveRunnable = Runnable { savePageIfDirty() }
-    private val saveExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "page-save").apply { isDaemon = true } }
-    private val mainHandler = Handler(Looper.getMainLooper())
+    // --- text tool ---
 
-    private fun startFrameMetrics() {
-        val window = (context as Activity).window
-        window.addOnFrameMetricsAvailableListener(object : OnFrameMetricsAvailableListener {
-            override fun onFrameMetricsAvailable(
-                window: Window,
-                frameMetrics: android.view.FrameMetrics,
-                dropCount: Int
-            ) {
-                val durationMs = frameMetrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION).toDouble() / 1_000_000.0
-                val isFirstDraw = frameMetrics.getMetric(android.view.FrameMetrics.FIRST_DRAW_FRAME) == 1L
-                tracker.onFrame(durationMs, isFirstDraw)
-                if (SystemClock.uptimeMillis() - lastMetricsUiMs > 1000) {
-                    lastMetricsUiMs = SystemClock.uptimeMillis()
-                    canvas.setMetrics(tracker.snapshot(), renderer.lastInputDelayMs, renderer.finishedStrokes.size)
-                }
-            }
-        }, Handler(Looper.getMainLooper()))
+    /** Commits any open text edit (idempotent); called before every page action. */
+    private fun commitTextEdit() {
+        if (::editController.isInitialized) editController.commitIfOpen()
+    }
+
+    /** Commits any open text edit; call before any snapshot/save (onStop/onPause). */
+    fun commitPendingTextEdit() {
+        commitTextEdit()
     }
 }
-
-const val AUTOSAVE_DELAY_MS: Long = 3000

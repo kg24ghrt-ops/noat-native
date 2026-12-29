@@ -1,5 +1,91 @@
 # Changelog
 
+## 1.9.1 (2026-12-29) — Typed text: full-line body width, margin-strip items
+
+### Changed
+- A new text item starts at `TEXT_START_X_PT` (`MARGIN_X_PT + 4` ≈ 35 pt,
+  just inside the red margin line) for body taps and at
+  `TEXT_MARGIN_START_X_PT` (6 pt, the margin strip) for margin taps
+  (`newTextX`); the tapped-x clamp (`clampTextX` / `TEXT_MIN_X_PT` /
+  `TEXT_X_RIGHT_RESERVE_PT`) is removed. Wrap width stays
+  `PAGE_WIDTH - TEXT_WIDTH_INSET_PT - x` for both kinds, with the inset
+  reduced 12 -> 8 pt, so a margin item may run across the red line — that
+  is intended, it is not wrapped at the margin.
+- Tap targeting is by line band: a tap on ruled line L edits the topmost
+  item on the same side of the margin line as the tap whose wrapped lines
+  cover L (`textTapTarget`), so a margin note and a body item can share one
+  rule as two separate items. Tapping the item already being edited keeps
+  the session; eraser hit-testing is unchanged (per-line text bounds).
+- Saved items keep their stored x and are re-laid out at load with the new
+  width (no file-format change).
+- Version bump: `versionCode` 23, `versionName` 1.9.1.
+
+## 1.9.0 (2026-12-29) — Typed text on the page
+
+### Added
+- TEXT tool: the toolbar button now cycles Pen -> Eraser -> Text and shows
+  the current tool name (active background when not Pen). A single-finger
+  tap on the sheet (moved less than touch slop, short press) starts editing
+  the topmost text item whose bounds (expanded 6 pt) contain the tap, or
+  starts a NEW item at the clamped tap position (x in [8, PAGE_WIDTH - 40],
+  the rule below the tap). One-finger drag does nothing in the TEXT tool;
+  two-finger zoom/pan keeps working, also while editing; taps off the sheet
+  only end an open edit.
+- Typed text model: `TextItem(text, x, lineIndex)` in page space with a
+  retained wrapped-line layout (per-line page-space bounds + total bounds)
+  computed ONCE at commit or load — StaticLayout only for line start/end
+  offsets (honours `\n`), wrap width `PAGE_WIDTH - 12 - x`. Fixed style:
+  black ink, `Typeface.DEFAULT` (system fallback renders Myanmar Unicode),
+  `TEXT_SIZE_PT = 12`, baseline lift `BASELINE_LIFT_PT = 2.5`; each wrapped
+  line sits exactly on its own rule. Lines past the last ruled line are
+  clipped by the sheet clip. No bitmap caches.
+- Edit session: a tiny 1x1 px, alpha-0, never-drawn, focusable EditText
+  (text | multiline, NO_EXTRACT_UI | NO_FULLSCREEN) holds the Editable; the
+  real text is drawn by the page canvas as a draft item (never in the
+  store, never in history) with a simple caret line at selectionEnd
+  (retained lines + measureText, so zoom needs no relayout); the original
+  item is hidden while its draft shows. The idempotent commit runs on tap
+  elsewhere, tool change, any toolbar action, onStop/onPause before the
+  page snapshot, and when the IME inset drops to 0; rules: new+blank and
+  edit+unchanged do nothing (not dirty), new+text adds, edit+changed
+  replaces, edit+blank erases.
+- Keyboard insets: the IME is part of the bottom padding (max of system
+  bars and ime), so the viewport shrinks above the keyboard; when editing
+  starts or the IME appears the transform is panned (clamped,
+  userTransformed = true) so the edited line stays visible with a margin.
+- One linear history over strokes AND text: add text, replace text (old
+  item -> new item at the same position) and erase text share the undo/redo
+  stacks with stroke actions; the eraser hits text items too (pure
+  circle-vs-rect hit test on the per-line bounds, whole item erased, same
+  drag batch as strokes, cancelErase restores). Every change marks the page
+  dirty and bumps the revision.
+- `.noat` format v3 (docs/FORMAT.md): after the strokes, `textCount` u32,
+  then per item `x` f32, `lineIndex` u32, `byteLength` u32 and UTF-8 bytes.
+  Limits: 10_000 items, 20_000 bytes each, lineIndex within range, x
+  finite; strict UTF-8 decoding (REPORT) — invalid UTF-8, truncation or
+  oversized sections are rejected. Writers emit v3; readers accept v2 (no
+  text section, zero items) and reject v1.
+- AGENTS.md: new invariants (text through the single history; the draft is
+  never in history; commit before any snapshot/save; no bitmap caches for
+  text, only retained line layout) and a known limit (text re-rasterises on
+  every pinch frame).
+
+### Changed
+- `eraserMode` boolean replaced by `enum Tool { PEN, ERASER, TEXT }`
+  everywhere.
+- Screen and export share ONE draw path (`PageContent.drawContent`): paper,
+  text, strokes (ink over typed text), then screen-only draft + caret; the
+  export never contains a draft or caret. Draw order and culling (item
+  bounds against the canvas clip) match the screen exactly.
+- `PageView` split to stay under 400 lines: `PageSaver` (off-thread save +
+  autosave), `PageLoader` (one-time load), `FrameMetricsWatcher` (frame
+  metrics), `TextEditController` (edit session + tap targeting);
+  `ViewTransform` gains pure `refitOrClamp`/`panYToBand` (unit-tested).
+- Pure text helpers with unit tests: `TextItem`/`TextLayout`/`TextBounds`,
+  `baselineY`, `lastRuledLineIndex`, `lineIndexForTap`, `clampTextX`,
+  `clampLineIndex`, caret line/offset lookup, bounds union, circle-vs-rect
+  hit, topmost-first tap target, commit-decision rules.
+
 ## 1.8.1 (2026-12-29) — Page-space zoom review fixes
 
 ### Fixed

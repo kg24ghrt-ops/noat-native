@@ -19,8 +19,10 @@ import java.util.Locale
  * The drawing surface of the page view.
  *
  * - Fills the view with [R.color.paper_surround] around the B5 sheet, then
- *   draws the sheet (paper, ruling, margin, finished strokes) under the
- *   [ViewTransform] (translate + scale + clip to the sheet).
+ *   draws the sheet content (paper, committed text, finished strokes, draft
+ *   + caret) under the [ViewTransform] (translate + scale + clip to the
+ *   sheet) through the ONE shared [PageContent.drawContent] path used by
+ *   both [onDraw] and [renderPageBitmap].
  * - Touch is handled by [PageView] which converts screen px to page units via
  *   [ViewTransform.screenToPage]; this view only exposes helpers
  *   ([onSheet], [eraseUnder], [eraseAlongPath]) for PageView to call.
@@ -39,14 +41,18 @@ class InkCanvasView @JvmOverloads constructor(
     /** Eraser radius in page units; set by PageView when the transform changes. */
     var eraserRadiusPageUnits: Float = 0f
 
-    /** When true, touch erases whole finished strokes instead of drawing ink. */
-    var eraserMode: Boolean = false
-
     /** Previous eraser touch point, used to fill gaps between samples. */
     internal var previousEraserPoint: PointF? = null
 
-    /** Renders the notebook-paper background (cream fill, blue ruling, red margin) in page units. */
-    private val paperRenderer = PaperRenderer(ContextCompat.getColor(context, R.color.paper_color))
+    /** Shared page-content renderer: paper + text + strokes + draft (one draw path). */
+    private val content = PageContent(ContextCompat.getColor(context, R.color.paper_color))
+
+    /**
+     * The in-progress text edit drawn as a draft (never in the store, never
+     * in history). Set by PageView before invalidating; null when no edit is
+     * open. Never drawn in exports.
+     */
+    var draft: DraftState? = null
 
     /** Paint filling the area around the sheet. */
     private val surroundPaint = Paint().apply { color = ContextCompat.getColor(context, R.color.paper_surround) }
@@ -121,16 +127,32 @@ class InkCanvasView @JvmOverloads constructor(
         x >= 0f && x <= PAGE_WIDTH && y >= 0f && y <= PAGE_HEIGHT
 
     /**
-     * Erases finished strokes within [radius] of (x, y) [page units] and
-     * invalidates only the union of their bounds (expanded by the stroke width).
+     * Erases finished strokes and whole text items within [radius] of
+     * (x, y) [page units] and invalidates only the union of their bounds
+     * (strokes expanded by the stroke width; text by its retained bounds).
      */
     internal fun eraseUnder(x: Float, y: Float, radius: Float) {
         val r = renderer ?: return
         val removed = r.eraseAt(x, y, radius)
-        if (removed.isNotEmpty()) {
-            invalidateStrokeBounds(removed) { left, top, right, bottom ->
-                invalidatePageRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
-            }
+        invalidateStrokes(removed.strokes)
+        invalidateTexts(removed.texts)
+    }
+
+    /**
+     * Invalidates the union of [strokes]' bounds (expanded by each stroke's
+     * width), mapped through the view transform. Shared by PageView
+     * (undo/redo) and the touch controller (cancelled erase drag).
+     */
+    fun invalidateStrokes(strokes: List<FinishedStrokeGeometry>) {
+        invalidateStrokeBounds(strokes) { left, top, right, bottom ->
+            invalidatePageRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
+        }
+    }
+
+    /** Invalidates the retained total bounds of [items] on this canvas. */
+    fun invalidateTexts(items: List<TextItem>) {
+        invalidateTextItemBounds(items) { left, top, right, bottom ->
+            invalidatePageRect(left, top, right, bottom)
         }
     }
 
@@ -146,9 +168,10 @@ class InkCanvasView @JvmOverloads constructor(
     }
 
     /**
-     * Renders the full sheet (paper, finished strokes, live stroke) at [dpi]
-     * for export — no surround, no toolbar. Returns null when the view has
-     * no renderer yet.
+     * Renders the full sheet (paper, committed text, finished strokes, live
+     * stroke) at [dpi] for export through the same [PageContent.drawContent]
+     * path as the screen — no draft, no caret, no surround, no toolbar.
+     * Returns null when the view has no renderer yet.
      */
     fun renderPageBitmap(dpi: Int = EXPORT_DPI, livePath: Path? = null): Bitmap? {
         val r = renderer ?: return null
@@ -159,8 +182,7 @@ class InkCanvasView @JvmOverloads constructor(
             Canvas(bitmap).apply {
                 scale(scale, scale)
                 clipRect(0f, 0f, PAGE_WIDTH, PAGE_HEIGHT)
-                paperRenderer.draw(this)
-                r.drawFinished(this)
+                content.drawContent(this, r, null)
                 if (livePath != null && !livePath.isEmpty) drawPath(livePath, livePaint)
             }
         }
@@ -176,8 +198,7 @@ class InkCanvasView @JvmOverloads constructor(
         canvas.translate(t.tx, t.ty)
         canvas.scale(t.scale, t.scale)
         canvas.clipRect(0f, 0f, PAGE_WIDTH, PAGE_HEIGHT)
-        paperRenderer.draw(canvas)
-        renderer?.drawFinished(canvas)
+        renderer?.let { content.drawContent(canvas, it, draft) }
         canvas.restore()
         val m = metrics ?: return
         if (!showMetrics) return

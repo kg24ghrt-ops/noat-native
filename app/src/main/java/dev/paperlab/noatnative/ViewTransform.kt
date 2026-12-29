@@ -17,6 +17,17 @@ class ViewTransform {
     /** Screen Y of page Y = 0. */
     var ty: Float = 0f
 
+    /** True once the first fit-width transform has been applied. */
+    var fitted: Boolean = false
+        private set
+
+    /**
+     * True once the user has zoomed or panned: later viewport changes only
+     * re-clamp, preserving the user's transform (see [refitOrClamp]). Set by
+     * the view layer on user zoom/pan and on keyboard-driven line panning.
+     */
+    var userTransformed: Boolean = false
+
     /** A position in page space. */
     data class PagePos(val x: Float, val y: Float)
 
@@ -59,6 +70,39 @@ class ViewTransform {
     fun panBy(dx: Float, dy: Float) {
         tx += dx
         ty += dy
+    }
+
+    /**
+     * Pans vertically so page-space Y [pageY] lands inside the screen band
+     * `[topScreen, bottomScreen]`; returns true when a pan was applied (the
+     * caller should mark the transform user-owned). Does not clamp: call
+     * [clamp] afterward. Pure transform math, unit-testable.
+     */
+    fun panYToBand(pageY: Float, topScreen: Float, bottomScreen: Float): Boolean {
+        val screenY = pageY * scale + ty
+        if (screenY >= topScreen && screenY <= bottomScreen) return false
+        val target = if (screenY > bottomScreen) bottomScreen else topScreen
+        ty += target - screenY
+        return true
+    }
+
+    /**
+     * Re-fits or clamps to the current viewport: fitWidth on the first
+     * non-empty viewport ([fitted]), then re-fit while the user has not
+     * transformed (adapts to insets/rotation) or clamp to preserve the user's
+     * zoom/pan. Sets [fitted]; does not touch [userTransformed]. Pure of view
+     * concerns; unit-testable.
+     */
+    fun refitOrClamp(viewW: Float, viewH: Float, contentTop: Float) {
+        if (viewW <= 0f || viewH <= 0f) return
+        if (!fitted) {
+            fitWidth(viewW, viewH, contentTop)
+            fitted = true
+        } else if (userTransformed) {
+            clamp(viewW, viewH, contentTop)
+        } else {
+            fitWidth(viewW, viewH, contentTop)
+        }
     }
 
     /**
