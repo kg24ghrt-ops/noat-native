@@ -1,8 +1,10 @@
 package dev.paperlab.noatnative
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.Rect
 import android.util.AttributeSet
@@ -59,6 +61,9 @@ class InkCanvasView @JvmOverloads constructor(
     private val metricsPadStart: Float = resources.getDimension(R.dimen.metrics_pad_start)
     private val metricsPadTop: Float = resources.getDimension(R.dimen.metrics_pad_top)
 
+    /** Paint for rendering the live stroke in exports, matching [LiveStrokeView]. */
+    private val livePaint = penPaint()
+
     private var renderer: StrokeRenderer? = null
 
     var metrics: FrameStats? = null
@@ -97,6 +102,27 @@ class InkCanvasView @JvmOverloads constructor(
         this.inputDelayMs = inputDelayMs
         this.strokeCount = strokeCount
         invalidate()
+    }
+
+    /**
+     * Renders the page as it should appear in an export — paper, finished
+     * strokes and the live stroke — into a [Bitmap] of [width] x [height]
+     * page pixels. The toolbar overlay is not included.
+     * Returns null when the view has no size yet.
+     */
+    fun renderPageBitmap(width: Int, height: Int, livePath: Path): Bitmap? {
+        if (width <= 0 || height <= 0) return null
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
+            Canvas(bitmap).apply {
+                // Reuse the paper renderer so the export matches the screen exactly,
+                // toolbar excluded (contentTopPx = 0 => full page).
+                paperRenderer.draw(this@apply, width, height, 0)
+                renderer?.drawFinished(this@apply)
+                // drawPath on an empty path is a no-op on all API levels, so
+                // no SDK-guarded isEmpty() check is needed here.
+                drawPath(livePath, livePaint)
+            }
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

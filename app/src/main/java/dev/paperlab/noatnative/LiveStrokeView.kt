@@ -7,6 +7,19 @@ import android.graphics.Path
 import android.util.AttributeSet
 import android.view.View
 
+/** Pen style shared by the live-stroke view and the page export paint. */
+val penColor: Int = 0xFF000000.toInt()
+val penWidth: Float = 2.0f
+
+fun penPaint(): Paint = Paint().apply {
+    isAntiAlias = true
+    style = Paint.Style.STROKE
+    strokeCap = Paint.Cap.ROUND
+    strokeJoin = Paint.Join.ROUND
+    color = penColor
+    strokeWidth = penWidth
+}
+
 /**
  * Renders the live (in-progress) stroke.
  *
@@ -19,14 +32,7 @@ class LiveStrokeView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    private val paint = Paint().apply {
-        isAntiAlias = true
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        color = 0xFF000000.toInt()
-        strokeWidth = 2.0f
-    }
+    private val paint = penPaint()
 
     private var livePath: Path = Path()
 

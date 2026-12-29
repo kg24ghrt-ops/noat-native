@@ -1,6 +1,7 @@
 package dev.paperlab.noatnative
 
 import android.os.Bundle
+import android.content.pm.PackageManager
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
@@ -31,5 +32,17 @@ class MainActivity : AppCompatActivity() {
         page.savePageIfDirty()
         page.cancelAutosave()
         super.onStop()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == PageView.GALLERY_SAVE_REQUEST_CODE) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            page.onGallerySavePermissionResult(granted)
+        }
     }
 }

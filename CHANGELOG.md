@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.7.2 (2026-12-29) — Save to gallery
+
+### Added
+- New "Save to gallery" toolbar button (next to Copy) exports the current page as a PNG into `Pictures/noat` in the phone's gallery.
+- API 29+: writes through the MediaStore under `Pictures/noat`, no storage permission needed.
+- API < 29: legacy public `Pictures/noat` directory with `WRITE_EXTERNAL_STORAGE` (declared with `maxSdkVersion=28`); the app requests it when missing and a media scan adds the image to the gallery.
+- `GallerySaver`: encodes the page bitmap off the UI thread (paper + finished strokes + live stroke) and reports success or failure with a short toast.
+- Toolbar buttons size to their content; the row scrolls when the buttons do not fit instead of shrinking the text.
+
+### Changed
+- `LiveStrokeView`: exposes `drawLivePath` so the page export draws the live stroke exactly like the screen.
+- `InkCanvasView`: new `renderPageBitmap(width, height)` renders paper, finished strokes and the live stroke into a PNG-ready bitmap.
+- Version bump 1.7.1 -> 1.7.2 (`versionCode` default 18 -> 19)
+
 ## 1.7.1 (2026-12-28) — Toolbar fixes
 
 ### Changed
