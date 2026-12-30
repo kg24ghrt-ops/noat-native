@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.10.0 (2026-12-30) — Typed math formulas
+
+### Added
+- MATH tool: the toolbar button now cycles Pen -> Eraser -> Text -> Math -> Pen and shows the current tool name. A tap edits the topmost item covering the tapped ruled line (any kind, opened with its own kind's editor); otherwise a new item of the active tool's kind is created on the tapped line — new math items always start at `TEXT_START_X_PT` (body).
+- Math items: `TextItem` gains a `kind` (TEXT / MATH); a math item's [text] is LaTeX source typeset by `ru.noties:jlatexmath-android:0.2.0` (GPL v2, see docs/THIRD_PARTY.md) through the thin [MathEngine] wrapper — the only class that touches the library. The typeset formula box ([MATH_SIZE_PT] = 14 pt, width/height/depth) is retained on the item, computed once at commit or load on the main thread after warm-up; items cover `ceil((height + depth) / RULING_SPACING_PT)` ruled lines extending upward from the baseline rule ([coveredLines]). Invalid formulas (and items before warm-up finishes) draw as their plain source text, so an item is never invisible.
+- Edit session: MATH sessions reuse [TextEditController] and the hidden input proxy with a live math preview (re-laid out per keystroke); a parse failure shows the source as plain text in the same place (no dialogs). The math draft caret is a small marker at the end of the formula box. Commit rules and lifecycle are unchanged; keyboard-inset panning keeps the whole formula box visible.
+- Math helper row: while a MATH session is open, a horizontally scrolling row of small buttons sits just above the bottom padding (above the keyboard), separate from the toolbar. Buttons insert LaTeX templates (`\frac{}{}`, `^{}`, `_{}`, `\sqrt{}`, `\sum_{}^{}`, `\int_{}^{}`, `\lim_{}`, `\left( \right)`, `\pi`, `\theta`, `\alpha`, `\beta`, `\infty`, `\le`, `\ge`, `\ne`, `\pm`, `\times`, `\cdot`, `\to`, `\Rightarrow`, `\partial`, `\Delta`) at the caret, leaving it inside the first braces. Buttons are not focusable (keyboard stays up) and touches on the row never reach the page. Pure [MathTemplates] with unit tests.
+- File format v4 (docs/FORMAT.md): each text item stores a `kind` u8 after `lineIndex` (0 = text, 1 = math). Writers emit v4; readers accept v2 and v3 (all kind TEXT) and v4; an invalid kind rejects the file. Math sources are capped at `MAX_MATH_CHARS` = 1000 characters (input filter, 4_000 bytes worst case, inside `MAX_TEXT_BYTES`).
+
+### Changed
+- Version bump: `versionCode` 24, `versionName` 1.10.0.
+- AGENTS.md: math is a text-item kind; library calls only through MathEngine; layout only after warm-up on the main thread; known limit added (formulas re-rasterise every frame during zoom).
+
 ## 1.9.1 (2026-12-29) — Typed text: full-line body width, margin-strip items
 
 ### Changed

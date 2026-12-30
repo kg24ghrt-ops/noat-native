@@ -138,8 +138,8 @@ class PageTouchController(
     }
 
     private fun beginSingle(event: MotionEvent, index: Int) {
-        if (tool == Tool.TEXT) {
-            // TEXT: nothing starts on down; the tap is decided on up.
+        if (tool == Tool.TEXT || tool == Tool.MATH) {
+            // TEXT / MATH: nothing starts on down; the tap is decided on up.
             active = true
             textTapDownX = event.getX(index)
             textTapDownY = event.getY(index)
@@ -162,9 +162,9 @@ class PageTouchController(
         if (!active) return
 
         when (tool) {
-            Tool.TEXT -> {
-                // One-finger drag does nothing in the TEXT tool; only track
-                // whether the press moved past touch slop (tap vs drag).
+            Tool.TEXT, Tool.MATH -> {
+                // One-finger drag does nothing in the TEXT / MATH tool; only
+                // track whether the press moved past touch slop (tap vs drag).
                 if (!textTapMoved) {
                     val dx = event.getX(0) - textTapDownX
                     val dy = event.getY(0) - textTapDownY
@@ -206,7 +206,7 @@ class PageTouchController(
         if (!wasActive) return
 
         when (tool) {
-            Tool.TEXT -> handleTextTapUp(event)
+            Tool.TEXT, Tool.MATH -> handleTextTapUp(event)
             Tool.ERASER -> {
                 val page = pageOf(event, 0)
                 canvas.eraseUnder(page.x, page.y, eraserRadiusPageUnits)
@@ -242,7 +242,7 @@ class PageTouchController(
         if (!isTap) return
         val page = pageOf(event, 0)
         if (canvas.onSheet(page.x, page.y)) {
-            textTool.handleTextTap(page.x, page.y)
+            textTool.handleTextTap(page.x, page.y, tool)
         } else {
             textTool.handleTextTapOffSheet()
         }
@@ -262,7 +262,7 @@ class PageTouchController(
                 canvas.invalidateTexts(restored.texts)
             }
             Tool.PEN -> renderer.cancelStroke()
-            Tool.TEXT -> {} // nothing is in progress in the TEXT tool
+            Tool.TEXT, Tool.MATH -> {} // nothing is in progress in the TEXT / MATH tool
         }
         liveView.clearLiveStroke()
         canvas.invalidate()

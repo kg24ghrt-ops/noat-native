@@ -80,7 +80,8 @@ this PR.
 - M1 — page+ink+measurement: done (PR #2).
 - M2 — undo/redo/eraser: done (PR #6).
 - M3 — save/load: done. `.noat` file format (docs/FORMAT.md), PageFile (pure Kotlin encode/decode, never throws), PageStorage (atomic temp-file + rename with fsync), dirty-flag save on `onStop`, load before first draw (no empty-page flash), Clear marks dirty; Copy results gains saveMs/loadMs/fileBytes; debounced autosave 3s after last change; corrupt page.noat renamed to page.noat.bad; undo/redo mark dirty; load once in PageView.init (not on onStart).
-- M4 — typed text: done (this PR). TEXT tool (tap to write/edit on the rules), one linear history over strokes AND text (add/replace/erase text), eraser hits text, `.noat` format v3 (text section after the strokes; v2 still readable, v1 rejected), shared screen/export draw path, keyboard-aware editing. Body items start at `TEXT_START_X_PT` (just inside the red margin line, `MARGIN_X_PT + 4`); margin-strip items start at `TEXT_MARGIN_START_X_PT`; tap targeting is by line band on the same side of the margin line, so a margin note and a body item can share one rule. No bitmap caches, no Rust.
+- M4 — typed text: done. TEXT tool (tap to write/edit on the rules), one linear history over strokes AND text (add/replace/erase text), eraser hits text, `.noat` format v3 (text section after the strokes; v2 still readable, v1 rejected), shared screen/export draw path, keyboard-aware editing. Body items start at `TEXT_START_X_PT` (just inside the red margin line, `MARGIN_X_PT + 4`); margin-strip items start at `TEXT_MARGIN_START_X_PT`; tap targeting is by line band on the same side of the margin line, so a margin note and a body item can share one rule. No bitmap caches, no Rust.
+- M5 — typed math formulas: done (this PR). Math is a [TextItem] kind ([ItemKind.MATH], its [text] is LaTeX source) sharing the same store, single history, eraser and export as text. Typesetting is done by `ru.noties:jlatexmath-android:0.2.0` (GPL v2, see docs/THIRD_PARTY.md) through [MathEngine] only — a thin wrapper that warms up (font loading + a trivial parse) on a background thread without blocking, and lays out/draws only on the main thread after [MathEngine.isReady]. A MATH tool cycles in the toolbar (Pen -> Eraser -> Text -> Math -> Pen), a math helper row inserts LaTeX templates above the keyboard, invalid formulas fall back to plain source text, and `.noat` format v4 stores a per-item kind byte (v2/v3 still readable). No bitmap caches, no Rust.
 - Rust: only later if a measured need appears (rule 6). No Rust in this PR.
 
 ## Invariants
@@ -92,6 +93,7 @@ this PR.
 - The saved page is loaded exactly once per process, before the first draw. Returning from the background never reloads from disk and never resets undo/redo history.
 - Saves never block the UI thread. A completed save may only mark the page clean for the revision it captured.
 - Every input path (down, move, up, cancel) is handled for every tool, including cancel and taps without moves.
+- Math is a text-item kind ([ItemKind.MATH]): it shares the single linear history, the eraser and the export with typed text. The math library is called ONLY through [MathEngine]; math layouts are computed once at commit or load, on the main thread, only after [MathEngine.isReady] — until then, or for invalid LaTeX, the item draws as its plain source text.
 
 ## Known limit
 
@@ -100,3 +102,4 @@ Pages with very many long, overlapping strokes (dense full-page scribbling) can 
 Pinch/zoom redraws the full page at each frame (no bitmap caches); dense pages may drop below 120 Hz while zooming/panning. Accepted for normal use.
 
 Typed text re-rasterises on every pinch frame (no bitmap caches, by rule): pages with much text may drop below 120 Hz while zooming/panning. Accepted for normal use; the draft is laid out once per keystroke, not per frame.
+Formulas re-rasterise every frame during zoom too (no bitmap caches): pages with much math may drop below 120 Hz while zooming/panning. Accepted for normal use; the formula box is laid out once at commit/load, not per frame.

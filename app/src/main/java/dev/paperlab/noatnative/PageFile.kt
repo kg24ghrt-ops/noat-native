@@ -16,40 +16,49 @@ data class StrokePoint(val x: Float, val y: Float)
 data class StrokeData(val color: Int, val width: Float, val points: List<StrokePoint>)
 
 /**
- * The on-disk page format, version 3 (see [docs/FORMAT.md]):
+ * The on-disk page format, version 4 (see [docs/FORMAT.md]):
  *
- *   magic "NOAT" (4 bytes), version u16 (= 3), pageWidth f32, pageHeight f32,
+ *   magic "NOAT" (4 bytes), version u16 (= 4), pageWidth f32, pageHeight f32,
  *   strokeCount u32, per stroke: color i32 (ARGB), width f32, pointCount u32,
  *   then pointCount * (x f32, y f32), then textCount u32, then per text item:
- *   x f32, lineIndex u32, byteLength u32, byteLength UTF-8 bytes, all
- *   little-endian.
+ *   x f32, lineIndex u32, byteLength u32, kind u8 (0 = text, 1 = math),
+ *   byteLength UTF-8 bytes, all little-endian.
  *
- * Writers emit version 3. Readers accept version 3 and version 2 (v2 has no
- * text section and decodes to zero text items); version 1 files are rejected:
- * [decode] returns null for them.
+ * Writers emit version 4. Readers accept version 4, version 3 and version 2
+ * (v2 has no text section and decodes to zero text items; v3 has no kind byte
+ * and decodes all text items as kind TEXT); version 1 files are rejected, as
+ * is any v4+ item whose kind is not 0 or 1: [decode] returns null for them.
  *
  * Limits (readers reject anything larger):
  *   - [MAX_STROKE_COUNT] = 100_000 strokes
  *   - [MAX_POINT_COUNT] = 1_000_000 points per stroke
  *   - [MAX_TEXT_COUNT] = 10_000 text items
- *   - [MAX_TEXT_BYTES] = 20_000 UTF-8 bytes per text item
+ *   - [MAX_TEXT_BYTES] = 20_000 UTF-8 bytes per text item (math sources are
+ *     limited to MAX_MATH_CHARS = 1000 characters by the input filter, i.e.
+ *     at most 4_000 UTF-8 bytes, so they always fit)
  *   - every text item's lineIndex within FIRST_RULED_LINE_INDEX .. last ruled
- *     line of the file's own page height, and x finite
+ *     line of the file's own page height, x finite, kind 0 or 1
  *   - every float (page dimensions, width, point coordinate) must be finite.
  *
  * [encode] never fails for in-limit input. [decode] never throws: it returns
  * null for bad magic, unknown version, truncated data, oversized counts,
- * non-finite floats, out-of-range line indices, or invalid UTF-8 (strict
- * decoder, REPORT).
+ * non-finite floats, out-of-range line indices, invalid kind, or invalid
+ * UTF-8 (strict decoder, REPORT).
  */
 object PageFile {
 
     private val MAGIC_BYTES: ByteArray = byteArrayOf(0x4E, 0x4F, 0x41, 0x54) // "NOAT" ASCII
-    private const val VERSION: Int = 3
+    private const val VERSION: Int = 4
     internal const val HEADER_SIZE: Int = 4 + 2 + 4 + 4 + 4 // magic + version + pageWidth + pageHeight + strokeCount
     internal const val STROKE_HEADER_SIZE: Int = 4 + 4 + 4 // color + width + pointCount
     internal const val TEXT_COUNT_SIZE: Int = 4
-    internal const val TEXT_ITEM_HEADER_SIZE: Int = 4 + 4 + 4 // x + lineIndex + byteLength
+    /** x + lineIndex + byteLength + kind (version 4+ only). */
+    internal const val TEXT_ITEM_HEADER_SIZE: Int = 4 + 4 + 4 + 1
+
+    /** Kind byte: typed text. Versions 2 and 3 decode all items as this. */
+    internal const val ITEM_KIND_TEXT: Int = 0
+    /** Kind byte: math (LaTeX source). */
+    internal const val ITEM_KIND_MATH: Int = 1
 
     /** Maximum number of strokes a reader accepts. */
     const val MAX_STROKE_COUNT: Int = 100_000
@@ -71,7 +80,7 @@ object PageFile {
 
     fun encode(strokes: List<StrokeData>): ByteArray = encode(strokes, emptyList())
 
-    /** Encodes [strokes] plus [texts] as a version 3 page file. */
+    /** Encodes [strokes] plus [texts] as a version 4 page file. */
     fun encode(strokes: List<StrokeData>, texts: List<TextItem>): ByteArray {
         require(strokes.size <= MAX_STROKE_COUNT) {
             "strokeCount ${strokes.size} > $MAX_STROKE_COUNT"
@@ -124,6 +133,8 @@ object PageFile {
             p += 4
             writeUInt32(buf, p, bytes.size.toLong())
             p += 4
+            writeUInt8(buf, p, item.kind.ordinal)
+            p += 1
             bytes.copyInto(buf, p)
             p += bytes.size
         }
@@ -142,7 +153,7 @@ object PageFile {
             if (bytes[i] != MAGIC_BYTES[i]) return null
         }
         val version = readUInt16(bytes, 4)
-        if (version != VERSION && version != 2) return null
+        if (version != VERSION && version != 3 && version != 2) return null
         val pageWidth = java.lang.Float.intBitsToFloat(readInt32(bytes, 6))
         val pageHeight = java.lang.Float.intBitsToFloat(readInt32(bytes, 10))
         if (!pageWidth.isFinite() || !pageHeight.isFinite()) return null
@@ -179,38 +190,53 @@ object PageFile {
             // Version 2 has no text section: zero text items, trailing bytes allowed.
             return PageData(pageWidth, pageHeight, strokes, emptyList())
         }
-        return decodeTexts(bytes, p, pageHeight)?.let { texts ->
+        return decodeTexts(bytes, p, pageHeight, version)?.let { texts ->
             PageData(pageWidth, pageHeight, strokes, texts)
         }
     }
 
     /**
-     * Decodes the version 3 text section starting at [start]. Returns null on
-     * truncation, oversized counts, non-finite x, out-of-range lineIndex or
-     * invalid UTF-8. Never throws.
+     * Decodes the text section starting at [start]. [version] (3 or 4) decides
+     * whether each item block carries the kind byte: version 3 items have no
+     * kind and decode as [ItemKind.TEXT]; version 4 items carry a kind u8 after
+     * byteLength and any other kind value rejects the file. Returns null on
+     * truncation, oversized counts, non-finite x, out-of-range lineIndex,
+     * invalid kind or invalid UTF-8. Never throws.
      */
-    private fun decodeTexts(bytes: ByteArray, start: Int, pageHeight: Float): List<TextItem>? {
+    private fun decodeTexts(
+        bytes: ByteArray,
+        start: Int,
+        pageHeight: Float,
+        version: Int
+    ): List<TextItem>? {
         if (bytes.size.toLong() - start < TEXT_COUNT_SIZE) return null
         val textCount = readUInt32(bytes, start)
         if (textCount > MAX_TEXT_COUNT) return null
-        if (bytes.size.toLong() - (start + TEXT_COUNT_SIZE) < textCount.toLong() * TEXT_ITEM_HEADER_SIZE.toLong()) {
+        // Version 3 items have no kind byte; version 4 items do.
+        val itemHeader = if (version == 4) TEXT_ITEM_HEADER_SIZE else TEXT_ITEM_HEADER_SIZE - 1
+        if (bytes.size.toLong() - (start + TEXT_COUNT_SIZE) < textCount.toLong() * itemHeader.toLong()) {
             return null
         }
         val lastLine = floorLineIndex(pageHeight)
         val texts = ArrayList<TextItem>(textCount.toInt())
         var p = (start + TEXT_COUNT_SIZE).toInt()
         for (i in 0 until textCount.toInt()) {
-            if (bytes.size.toLong() - p < TEXT_ITEM_HEADER_SIZE) return null
+            if (bytes.size.toLong() - p < itemHeader) return null
             val x = java.lang.Float.intBitsToFloat(readInt32(bytes, p))
             if (!x.isFinite()) return null
             val lineIndex = readUInt32(bytes, p + 4)
             if (lineIndex < FIRST_RULED_LINE_INDEX || lineIndex > lastLine) return null
             val byteLength = readUInt32(bytes, p + 8)
             if (byteLength > MAX_TEXT_BYTES) return null
-            val textStart = p + TEXT_ITEM_HEADER_SIZE
+            val kind = when {
+                version == 4 -> readUInt8(bytes, p + 12)
+                else -> ITEM_KIND_TEXT
+            }
+            if (kind != ITEM_KIND_TEXT && kind != ITEM_KIND_MATH) return null
+            val textStart = p + itemHeader
             if (bytes.size.toLong() - textStart < byteLength) return null
             val text = decodeUtf8(bytes, textStart, byteLength.toInt()) ?: return null
-            texts.add(TextItem(text, x, lineIndex.toInt()))
+            texts.add(TextItem(text, x, lineIndex.toInt(), if (kind == ITEM_KIND_MATH) ItemKind.MATH else ItemKind.TEXT))
             p = textStart + byteLength.toInt()
         }
         return texts
@@ -285,6 +311,12 @@ object PageFile {
     private fun writeInt32(b: ByteArray, off: Int, value: Int) {
         writeUInt32(b, off, value.toLong() and 0xFFFFFFFFL)
     }
+
+    private fun writeUInt8(b: ByteArray, off: Int, value: Int) {
+        b[off] = (value and 0xFF).toByte()
+    }
+
+    private fun readUInt8(b: ByteArray, off: Int): Int = b[off].toInt() and 0xFF
 
     private fun writeFloat32(b: ByteArray, off: Int, value: Float) {
         writeInt32(b, off, java.lang.Float.floatToRawIntBits(value))

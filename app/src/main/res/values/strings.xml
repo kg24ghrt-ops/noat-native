@@ -6,6 +6,7 @@
     <string name="toolbar_pen">Pen</string>
     <string name="toolbar_eraser">Eraser</string>
     <string name="toolbar_text">Text</string>
+    <string name="toolbar_math">Math</string>
     <string name="toolbar_clear">Clear</string>
     <string name="toolbar_copy">Copy</string>
     <string name="toolbar_save_gallery">Save to gallery</string>

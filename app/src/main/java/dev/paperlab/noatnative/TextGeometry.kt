@@ -93,16 +93,57 @@ fun circleHitsRect(cx: Float, cy: Float, r: Float, b: TextBounds): Boolean {
 }
 
 /**
+ * The ruled lines covered by [item] (inclusive range of line indices):
+ * - text: `lineIndex` .. `lineIndex + lineCount - 1` (text extends downward
+ *   from its baseline rule);
+ * - math: `lineIndex - bandCount + 1` .. `lineIndex` where
+ *   `bandCount = ceil((height + depth) / RULING_SPACING_PT)` (the formula box
+ *   extends upward from its baseline rule).
+ *
+ * Pure: requires the item's retained layout ([TextLayout] for text,
+ * [MathLayout] for math); without one, the item covers only its own line.
+ */
+fun coveredLines(item: TextItem): IntRange {
+    return when (item.kind) {
+        ItemKind.TEXT -> {
+            val lines = item.layout?.lines
+            if (lines == null || lines.isEmpty()) return item.lineIndex..item.lineIndex
+            item.lineIndex..item.lineIndex + lines.size - 1
+        }
+        ItemKind.MATH -> {
+            val math = item.mathLayout
+            if (math == null) return item.lineIndex..item.lineIndex
+            val bandCount = ceil((math.height + math.depth) / RULING_SPACING_PT).toInt().coerceAtLeast(1)
+            (item.lineIndex - bandCount + 1)..item.lineIndex
+        }
+    }
+}
+
+/**
  * True when the eraser circle at (cx, cy) with radius r hits any wrapped
- * line of [item] (per-line bounds). An item without a retained layout never
- * hits. Pure.
+ * line of [item] (per-line bounds). For math items the hit test is the
+ * formula box instead. An item without a retained layout never hits. Pure.
  */
 fun textItemHitsCircle(item: TextItem, cx: Float, cy: Float, r: Float): Boolean {
-    val layout = item.layout ?: return false
-    for (line in layout.lines) {
-        if (circleHitsRect(cx, cy, r, line.bounds)) return true
+    when (item.kind) {
+        ItemKind.TEXT -> {
+            val layout = item.layout ?: return false
+            for (line in layout.lines) {
+                if (circleHitsRect(cx, cy, r, line.bounds)) return true
+            }
+            return false
+        }
+        ItemKind.MATH -> {
+            val math = item.mathLayout ?: return false
+            val box = TextBounds(
+                item.x,
+                baselineY(item.lineIndex) - math.height,
+                item.x + math.width,
+                baselineY(item.lineIndex) + math.depth
+            )
+            return circleHitsRect(cx, cy, r, box)
+        }
     }
-    return false
 }
 
 /**
@@ -111,19 +152,25 @@ fun textItemHitsCircle(item: TextItem, cx: Float, cy: Float, r: Float): Boolean 
  * as the tap: `tapX < MARGIN_X_PT` matches only items with `x < MARGIN_X_PT`
  * (margin strip), `tapX >= MARGIN_X_PT` matches only items with
  * `x >= MARGIN_X_PT` (body). An item matches when the line lies within its
- * wrapped lines (`lineIndex` .. `lineIndex + lineCount - 1`), so a margin
- * note and a body item can share one ruled line as two separate items.
+ * covered lines ([coveredLines]) — wrapped lines for text, upward formula-box
+ * bands for math — so a margin note and a body item can share one rule as two
+ * separate items, and a math item is tapped on one of the rules it reaches.
  * Later items are drawn on top, so the list is scanned in reverse.
- * Returns null when no item matches. Pure.
+ * Items without a retained layout never match. Returns null when no item
+ * matches. Pure.
  */
 fun textTapTarget(items: List<TextItem>, tapX: Float, tapY: Float): TextItem? {
     val line = lineIndexForTap(tapY)
     val marginSide = tapX < MARGIN_X_PT
     for (i in items.indices.reversed()) {
         val item = items[i]
-        val layout = item.layout ?: continue
         if (marginSide != (item.x < MARGIN_X_PT)) continue
-        if (line in item.lineIndex..item.lineIndex + layout.lines.size - 1) return item
+        val geometry = when (item.kind) {
+            ItemKind.TEXT -> item.layout
+            ItemKind.MATH -> item.mathLayout
+        }
+        if (geometry == null) continue
+        if (line in coveredLines(item)) return item
     }
     return null
 }

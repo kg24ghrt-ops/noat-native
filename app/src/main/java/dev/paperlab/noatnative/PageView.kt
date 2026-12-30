@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.util.AttributeSet
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -13,13 +14,15 @@ import androidx.core.view.WindowCompat
 
 /**
  * Page view: fill-the-screen drawing surface with edge-to-edge window insets
- * ([PageInsets]), live + finished ink, pinch zoom/pan, and the toolbar.
+ * ([PageInsets]), live + finished ink, pinch zoom/pan, the toolbar, and —
+ * while a MATH edit session is open — the math helper row above the keyboard.
  * Coordinate space: page space (B5 sheet points); screen px only exist inside
  * [ViewTransform]; touch converts view -> page space after subtracting the
  * page padding. Children: [canvas], [liveView], a hidden text input,
- * [PageToolbar] on top; toolbar-started gestures belong to the toolbar, all
- * others to [PageTouchController]. The active tool lives here; text edit
- * sessions live in [TextEditController].
+ * [PageToolbar] on top, [mathRow] at the bottom content edge; toolbar- and
+ * row-started gestures belong to those children, all others to
+ * [PageTouchController]. The active tool lives here; edit sessions live in
+ * [TextEditController].
  */
 class PageView @JvmOverloads constructor(
     context: Context,
@@ -27,8 +30,11 @@ class PageView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
+    /** The math engine: the only class that touches the math library. */
+    private val mathEngine = MathEngine()
+
     /** The stroke renderer (canvas-backed, retained geometry, no bitmap baking). */
-    private val renderer: StrokeRenderer = CanvasStrokeRenderer()
+    private val renderer: CanvasStrokeRenderer = CanvasStrokeRenderer(mathEngine)
 
     /** Frame-time measurement tracker. */
     private val tracker = FrameStatsTracker()
@@ -45,11 +51,18 @@ class PageView @JvmOverloads constructor(
     /** Gallery save helper (off-thread PNG encode + MediaStore write). */
     private val gallerySaver = GallerySaver.create(context)
 
-    /** The active tool (Pen / Eraser / Text); the toolbar button cycles it. */
+    /** The active tool (Pen / Eraser / Text / Math); the toolbar button cycles it. */
     private var tool = Tool.PEN
 
-    /** Open text edit session (draft + hidden input + idempotent commit). */
+    /** Open text/math edit session (draft + hidden input + idempotent commit). */
     private lateinit var editController: TextEditController
+
+    /**
+     * Owns the math helper row (template buttons above the bottom padding,
+     * above the keyboard when open) and its visibility — exactly while an edit
+     * session of kind MATH is open.
+     */
+    private lateinit var mathRowController: MathRowController
 
     /** Window-inset handling (system bars + IME), extracted to [PageInsets]. */
     private lateinit var pageInsets: PageInsets
@@ -93,18 +106,22 @@ class PageView @JvmOverloads constructor(
         toolbarBottom = resources.getDimension(R.dimen.toolbar_height).toInt()
         canvas.toolbarBottom = toolbarBottom
 
-        // Hidden text input for edit sessions; added UNDER the toolbar so its
+        // Hidden text input for edit sessions, under the toolbar so its
         // 1x1 px can never steal a touch from a button.
         editController = TextEditController(
             context,
             TextLayoutEngine(),
+            mathEngine,
             renderer,
             canvas,
-            ensureLineVisible = { pageInsets.ensureLineVisible(it) },
+            ensureLineVisible = { lineIndex, extraTopPt ->
+                pageInsets.ensureLineVisible(lineIndex, extraTopPt)
+            },
             onPageChanged = {
                 canvas.invalidate()
                 canvas.onHistoryChanged()
-            }
+            },
+            onEditingChanged = { refreshMathRow() }
         )
         addView(editController.inputView)
 
@@ -137,6 +154,7 @@ class PageView @JvmOverloads constructor(
                 touchController.tool = tool
                 toolbar.setTool(tool)
                 refreshToolbar()
+                refreshMathRow()
             },
             onClear = {
                 commitTextEdit()
@@ -172,8 +190,16 @@ class PageView @JvmOverloads constructor(
         addView(toolbar)
         refreshToolbar()
 
-        // The live stroke is drawn by liveView, so the live-stroke dirty rect
-        // invalidates liveView (not canvas). Canvas draws finished strokes only.
+        // Math helper row: template buttons above the bottom padding (above
+        // the keyboard when open); row-started gestures stay on the row
+        // (see onInterceptTouchEvent).
+        mathRowController = MathRowController(context) { template ->
+            editController.insertTemplate(template)
+        }
+        addView(mathRowController.row)
+        refreshMathRow()
+        // The live stroke is drawn by liveView (dirty rect invalidates
+        // liveView, not canvas); canvas draws finished strokes only.
         canvas.onLivePathChanged = {
             liveView.setLivePath(renderer.inProgressPath)
             val dirty = renderer.takeDirtyBounds()
@@ -194,6 +220,13 @@ class PageView @JvmOverloads constructor(
         touchController = PageTouchController(transform, canvas, renderer, liveView, this, editController)
         pageInsets = PageInsets(this, touchController, editController)
 
+        // Warm up the math engine (library init + a trivial parse) on a
+        // background thread; when ready, lay out all loaded math items.
+        mathEngine.warmUp(context) {
+            renderer.layoutMathItems()
+            canvas.invalidate()
+        }
+
         // Load exactly once, before the first draw. fitWidth is intentionally
         // NOT applied here: the view has no size yet, so the sheet would be
         // fit to a zero viewport. fitWidth happens on the first onSizeChanged.
@@ -213,22 +246,32 @@ class PageView @JvmOverloads constructor(
         }
     }
 
+    /** True when (x, y) falls inside [view]'s bounds. */
+    private fun View.hits(x: Float, y: Float): Boolean =
+        x >= left && x <= right && y >= top && y <= bottom
+
     /**
-     * A gesture starting inside the toolbar's bounds belongs to the toolbar for
-     * its whole duration (including UP/CANCEL, so a click completes); every other
-     * gesture is intercepted for [onTouchEvent]. Decided once on ACTION_DOWN.
+     * A gesture starting inside the toolbar's or the math helper row's bounds
+     * belongs to that child for its whole duration; every other gesture is
+     * intercepted for [onTouchEvent]. Decided once on ACTION_DOWN.
      */
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
-            toolbarGesture = event.x >= toolbar.left && event.x <= toolbar.right &&
-                event.y >= toolbar.top && event.y <= toolbar.bottom
+            val x = event.x
+            val y = event.y
+            toolbarGesture = toolbar.hits(x, y) || mathRowController.row.hits(x, y)
         }
         val intercept = !toolbarGesture
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             toolbarGesture = false
         }
         return intercept
+    }
+
+    /** Shows the math helper row exactly while an open edit session is a MATH session. */
+    private fun refreshMathRow() {
+        mathRowController.refresh(editController.editingKind == ItemKind.MATH)
     }
 
     /** Delegates touch to the gesture state machine. */

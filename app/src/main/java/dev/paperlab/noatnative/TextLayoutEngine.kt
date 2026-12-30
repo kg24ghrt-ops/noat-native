@@ -31,7 +31,7 @@ fun textPaint(): TextPaint = TextPaint().apply {
  * Wrapped lines sit exactly on their own rules: line n of an item at
  * [lineIndex] has its baseline at [baselineY] of ruled line `lineIndex + n`.
  */
-class TextLayoutEngine(private val paint: TextPaint = textPaint()) {
+class TextLayoutEngine(val paint: TextPaint = textPaint()) {
 
     private val fontMetrics = Paint.FontMetrics()
 

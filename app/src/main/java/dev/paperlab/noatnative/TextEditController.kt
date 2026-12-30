@@ -40,20 +40,25 @@ import androidx.core.view.WindowInsetsCompat
 class TextEditController(
     private val context: Context,
     private val engine: TextLayoutEngine,
+    private val mathEngine: MathEngine,
     private val renderer: StrokeRenderer,
     private val canvas: InkCanvasView,
-    private val ensureLineVisible: (Int) -> Unit,
-    private val onPageChanged: () -> Unit
+    private val ensureLineVisible: (Int, Float) -> Unit,
+    private val onPageChanged: () -> Unit,
+    private val onEditingChanged: () -> Unit = {}
 ) {
     /**
      * One open edit session. [isNew] when the item does not exist yet;
-     * [original] is the committed item being edited (null for new). [draft]
-     * is re-created (with a fresh retained layout) on every text change.
+     * [original] is the committed item being edited (null for new). [kind] is
+     * the item's kind (TEXT or MATH) — the editor opens with the item's own
+     * kind. [draft] is re-created (with a fresh retained layout) on every
+     * text change.
      */
     class EditSession(
         val isNew: Boolean,
         val x: Float,
         val lineIndex: Int,
+        val kind: ItemKind,
         val original: TextItem?,
         var draft: TextItem
     )
@@ -90,6 +95,10 @@ class TextEditController(
     val editingLineIndex: Int?
         get() = session?.lineIndex
 
+    /** The kind of the open edit (TEXT or MATH), or null when no session is open. */
+    val editingKind: ItemKind?
+        get() = session?.kind
+
     private val watcher = object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -101,14 +110,16 @@ class TextEditController(
     /**
      * Starts an edit session. [original] null = a NEW item at
      * (x, lineIndex); otherwise an edit of the committed [original] (same
-     * x/lineIndex). Loads its text into the input, focuses it, shows the IME
-     * and asks the host to make the line visible. The caller must commit any
-     * previously open session first.
+     * x/lineIndex). [kind] is the item's kind: the editor opens with the item's
+     * own kind (TEXT edits text, MATH edits LaTeX source). Loads its text into
+     * the input, focuses it, shows the IME and asks the host to make the line
+     * visible — for math, panning keeps the whole formula box visible.
+     * The caller must commit any previously open session first.
      */
-    fun beginEdit(isNew: Boolean, x: Float, lineIndex: Int, original: TextItem?) {
+    fun beginEdit(isNew: Boolean, x: Float, lineIndex: Int, kind: ItemKind, original: TextItem?) {
         val text = original?.text ?: ""
-        val draft = laidOutItem(text, x, lineIndex)
-        session = EditSession(isNew, x, lineIndex, original, draft)
+        val draft = laidOutItem(text, x, lineIndex, kind)
+        session = EditSession(isNew, x, lineIndex, kind, original, draft)
         inputView.removeTextChangedListener(watcher)
         selectionMuted = true
         inputView.setText(text)
@@ -118,8 +129,12 @@ class TextEditController(
         inputView.addTextChangedListener(watcher)
         inputView.requestFocus()
         showIme()
-        ensureLineVisible(lineIndex)
+        // Math panning keeps the whole formula box visible: pan the baseline
+        // far enough up that the box top (baseline - height) stays in view.
+        ensureLineVisible(lineIndex, if (kind == ItemKind.MATH) draft.mathLayout?.height ?: 0f else 0f)
+        inputView.setMaxChars(if (kind == ItemKind.MATH) MAX_MATH_CHARS else MAX_TEXT_CHARS)
         pushDraft()
+        onEditingChanged()
     }
 
     /**
@@ -153,11 +168,11 @@ class TextEditController(
         imm.hideSoftInputFromWindow(inputView.windowToken, 0)
     }
 
-    /** Re-lays out the draft once per text change (retained lines, no bitmaps). */
+    /** Re-lays out the draft once per text change (retained lines / formula box, no bitmaps). */
     private fun onDraftTextChanged() {
         val s = session ?: return
         val text = inputView.text?.toString() ?: ""
-        s.draft = laidOutItem(text, s.x, s.lineIndex)
+        s.draft = laidOutItem(text, s.x, s.lineIndex, s.kind)
         pushDraft()
     }
 
@@ -188,37 +203,60 @@ class TextEditController(
         pushDraft()
         when (action) {
             TextCommitAction.NONE -> {}
-            TextCommitAction.ADD -> renderer.addText(laidOutItem(text, s.x, s.lineIndex))
+            TextCommitAction.ADD -> renderer.addText(laidOutItem(text, s.x, s.lineIndex, s.kind))
             TextCommitAction.REPLACE ->
-                renderer.replaceText(s.original!!, laidOutItem(text, s.x, s.lineIndex))
+                renderer.replaceText(s.original!!, laidOutItem(text, s.x, s.lineIndex, s.kind))
             TextCommitAction.ERASE -> renderer.eraseBatch(emptyList(), listOf(s.original!!))
         }
         if (action != TextCommitAction.NONE) {
             onPageChanged()
         }
+        // The session closed: tell the host (e.g. to hide the math helper row).
+        onEditingChanged()
     }
 
     /**
-     * TEXT-tool tap on the sheet: edit the topmost item on the tapped ruled
-     * line that is on the same side of the margin line as the tap (margin
-     * strip `x < MARGIN_X_PT` vs body `x >= MARGIN_X_PT`); otherwise start a
-     * NEW item at (`newTextX(x)`, the rule below the tap). Any open edit is
-     * committed first; tapping the item being edited keeps the session open.
+     * TEXT / MATH tool tap on the sheet: edit the topmost item on the tapped
+     * ruled line (any kind, opened with its own kind's editor) that is on the
+     * same side of the margin line as the tap; otherwise start a NEW item of
+     * the ACTIVE tool's kind on the tapped line. New math items always start
+     * at [TEXT_START_X_PT] (body), new text items follow [newTextX]. Any open
+     * edit is committed first; tapping the item being edited keeps the
+     * session open.
      */
-    fun handleTextTap(x: Float, y: Float) {
+    fun handleTextTap(x: Float, y: Float, tool: Tool) {
         val target = textTapTarget(renderer.textItems, x, y)
         if (isEditing && hiddenOriginal === target) return
         commitIfOpen()
         if (target != null) {
-            beginEdit(isNew = false, x = target.x, lineIndex = target.lineIndex, original = target)
+            beginEdit(isNew = false, x = target.x, lineIndex = target.lineIndex, kind = target.kind, original = target)
         } else {
-            beginEdit(isNew = true, x = newTextX(x), lineIndex = lineIndexForTap(y), original = null)
+            val kind = if (tool == Tool.MATH) ItemKind.MATH else ItemKind.TEXT
+            val startX = if (tool == Tool.MATH) TEXT_START_X_PT else newTextX(x)
+            beginEdit(isNew = true, x = startX, lineIndex = lineIndexForTap(y), kind = kind, original = null)
         }
     }
 
-    /** TEXT-tool tap off the sheet: ends an open edit (commits it), nothing else. */
+    /** TEXT / MATH tool tap off the sheet: ends an open edit (commits it), nothing else. */
     fun handleTextTapOffSheet() {
         commitIfOpen()
+    }
+
+    /**
+     * Inserts [template] at the caret of the input proxy and leaves the caret
+     * [MathTemplate.cursorBack] characters back from the end of the inserted
+     * text (inside the first braces for brace templates). The open session's
+     * draft is re-laid out by the text watcher, giving a live math preview.
+     * No-op when no session is open.
+     */
+    fun insertTemplate(template: MathTemplate) {
+        val s = session ?: return
+        val editable = inputView.text
+        val sel = caretIndex.coerceIn(0, editable.length)
+        editable.replace(sel, sel, template.insertText)
+        val newPos = (sel + template.insertText.length - template.cursorBack)
+            .coerceIn(0, sel + template.insertText.length)
+        inputView.setSelection(newPos)
     }
 
     /** Pushes the current draft state to the canvas and redraws it. */
@@ -231,10 +269,37 @@ class TextEditController(
         canvas.invalidate()
     }
 
-    /** Builds a text item with its wrapped-line layout computed once. */
-    private fun laidOutItem(text: String, x: Float, lineIndex: Int): TextItem {
-        val item = TextItem(text, x, lineIndex)
-        item.layout = engine.computeLayout(text, x, lineIndex)
+    /**
+     * Height above the baseline of the item being edited (the math formula
+     * box's height; 0 for text). Used by the host to pan the whole formula
+     * box above the keyboard. Pure read of the draft state.
+     */
+    val editingMathHeight: Float
+        get() =
+            if (session?.draft?.kind == ItemKind.MATH) session?.draft?.mathLayout?.height ?: 0f else 0f
+
+    /**
+     * Builds an item with its retained layout computed once: wrapped lines
+     * for text ([TextLayoutEngine]), the typeset formula box for math
+     * ([MathEngine]) — or a fallback box with real bounds when the engine is
+     * not ready or the source is invalid, in which case the item draws as its
+     * plain source text but stays tappable and erasable.
+     */
+    private fun laidOutItem(text: String, x: Float, lineIndex: Int, kind: ItemKind): TextItem {
+        val item = TextItem(text, x, lineIndex, kind)
+        when (kind) {
+            ItemKind.TEXT -> item.layout = engine.computeLayout(text, x, lineIndex)
+            ItemKind.MATH -> item.mathLayout = mathEngine.layout(text) ?: fallbackMathLayout(text)
+        }
         return item
     }
+
+    /**
+     * Synthetic fallback box for math source that cannot be typeset: width
+     * measured with the text paint, height [TEXT_SIZE_PT], depth
+     * [BASELINE_LIFT_PT], [isFallback] = true.
+     */
+    private fun fallbackMathLayout(text: String): MathLayout =
+        MathLayout(engine.paint.measureText(text), TEXT_SIZE_PT, BASELINE_LIFT_PT, isFallback = true)
 }
+
