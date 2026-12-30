@@ -3,11 +3,9 @@ package dev.paperlab.noatnative
 import android.app.Activity
 import android.content.Context
 import android.util.AttributeSet
-import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -60,11 +58,11 @@ class PageView @JvmOverloads constructor(
     private lateinit var editController: TextEditController
 
     /**
-     * Math helper row: small template buttons just above the bottom padding
-     * (just above the keyboard when open); visible only while a MATH edit
-     * session is open.
+     * Owns the math helper row (template buttons above the bottom padding,
+     * above the keyboard when open) and its visibility — exactly while an edit
+     * session of kind MATH is open.
      */
-    private lateinit var mathRow: MathHelperRow
+    private lateinit var mathRowController: MathRowController
 
     /** Window-inset handling (system bars + IME), extracted to [PageInsets]. */
     private lateinit var pageInsets: PageInsets
@@ -195,15 +193,10 @@ class PageView @JvmOverloads constructor(
         // Math helper row: template buttons above the bottom padding (above
         // the keyboard when open); row-started gestures stay on the row
         // (see onInterceptTouchEvent).
-        mathRow = MathHelperRow(context) { template ->
+        mathRowController = MathRowController(context) { template ->
             editController.insertTemplate(template)
-        }.apply {
-            visibility = View.GONE
-            layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-                gravity = Gravity.BOTTOM
-            }
         }
-        addView(mathRow)
+        addView(mathRowController.row)
         refreshMathRow()
         // The live stroke is drawn by liveView (dirty rect invalidates
         // liveView, not canvas); canvas draws finished strokes only.
@@ -267,7 +260,7 @@ class PageView @JvmOverloads constructor(
         if (action == MotionEvent.ACTION_DOWN) {
             val x = event.x
             val y = event.y
-            toolbarGesture = toolbar.hits(x, y) || mathRow.hits(x, y)
+            toolbarGesture = toolbar.hits(x, y) || mathRowController.row.hits(x, y)
         }
         val intercept = !toolbarGesture
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -276,13 +269,9 @@ class PageView @JvmOverloads constructor(
         return intercept
     }
 
-    /** Shows the math helper row exactly while a MATH edit session is open. */
+    /** Shows the math helper row exactly while an open edit session is a MATH session. */
     private fun refreshMathRow() {
-        mathRow.visibility = if (tool == Tool.MATH && editController.isEditing) {
-            View.VISIBLE
-        } else {
-            View.GONE
-        }
+        mathRowController.refresh(editController.editingKind == ItemKind.MATH)
     }
 
     /** Delegates touch to the gesture state machine. */

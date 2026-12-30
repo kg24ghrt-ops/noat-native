@@ -95,6 +95,10 @@ class TextEditController(
     val editingLineIndex: Int?
         get() = session?.lineIndex
 
+    /** The kind of the open edit (TEXT or MATH), or null when no session is open. */
+    val editingKind: ItemKind?
+        get() = session?.kind
+
     private val watcher = object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -274,16 +278,28 @@ class TextEditController(
         get() =
             if (session?.draft?.kind == ItemKind.MATH) session?.draft?.mathLayout?.height ?: 0f else 0f
 
-    /** Builds an item with its retained layout computed once: wrapped lines
+    /**
+     * Builds an item with its retained layout computed once: wrapped lines
      * for text ([TextLayoutEngine]), the typeset formula box for math
-     * ([MathEngine]) — null when the engine is not ready or the source is
-     * invalid, in which case the item draws as its plain source text. */
+     * ([MathEngine]) — or a fallback box with real bounds when the engine is
+     * not ready or the source is invalid, in which case the item draws as its
+     * plain source text but stays tappable and erasable.
+     */
     private fun laidOutItem(text: String, x: Float, lineIndex: Int, kind: ItemKind): TextItem {
         val item = TextItem(text, x, lineIndex, kind)
         when (kind) {
             ItemKind.TEXT -> item.layout = engine.computeLayout(text, x, lineIndex)
-            ItemKind.MATH -> item.mathLayout = mathEngine.layout(text)
+            ItemKind.MATH -> item.mathLayout = mathEngine.layout(text) ?: fallbackMathLayout(text)
         }
         return item
     }
+
+    /**
+     * Synthetic fallback box for math source that cannot be typeset: width
+     * measured with the text paint, height [TEXT_SIZE_PT], depth
+     * [BASELINE_LIFT_PT], [isFallback] = true.
+     */
+    private fun fallbackMathLayout(text: String): MathLayout =
+        MathLayout(engine.paint.measureText(text), TEXT_SIZE_PT, BASELINE_LIFT_PT, isFallback = true)
 }
+

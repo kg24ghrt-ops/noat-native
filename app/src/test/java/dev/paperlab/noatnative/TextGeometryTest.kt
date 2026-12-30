@@ -289,6 +289,37 @@ public class TextGeometryTest {
         assertEquals(5..5, coveredLines(item))
     }
 
+    @Test
+    public fun coveredLinesFallbackMathCoversItsOwnLine() {
+        // A fallback box (invalid LaTeX or engine not ready) covers just its
+        // baseline rule, since it has no real box metrics.
+        val item = TextItem("\\not a formula {", TEXT_START_X_PT, 5, ItemKind.MATH)
+        item.mathLayout = MathLayout(40f, TEXT_SIZE_PT, BASELINE_LIFT_PT, isFallback = true)
+        assertEquals(5..5, coveredLines(item))
+    }
+
+    @Test
+    public fun textTapTargetHitsFallbackMathItem() {
+        val item = TextItem("\\not a formula {", TEXT_START_X_PT, 5, ItemKind.MATH)
+        item.mathLayout = MathLayout(40f, TEXT_SIZE_PT, BASELINE_LIFT_PT, isFallback = true)
+        // Tapping the baseline rule of the fallback math item edits it.
+        assertEquals(item, textTapTarget(listOf(item), TEXT_START_X_PT + 10f, baselineY(5)))
+        // Tapping another line does not.
+        assertNull(textTapTarget(listOf(item), TEXT_START_X_PT + 10f, baselineY(20)))
+    }
+
+    @Test
+    public fun textItemHitsCircleHitsFallbackMathBox() {
+        val item = TextItem("\\not a formula {", TEXT_START_X_PT, 5, ItemKind.MATH)
+        item.mathLayout = MathLayout(40f, TEXT_SIZE_PT, BASELINE_LIFT_PT, isFallback = true)
+        val base = baselineY(5)
+        // Inside the fallback box (which extends up TEXT_SIZE_PT and down BASELINE_LIFT_PT).
+        assertTrue(textItemHitsCircle(item, TEXT_START_X_PT + 20f, base - 5f, 2f))
+        assertTrue(textItemHitsCircle(item, TEXT_START_X_PT + 20f, base + 1f, 2f))
+        // Outside the box does not hit.
+        assertFalse(textItemHitsCircle(item, TEXT_START_X_PT + 100f, base, 2f))
+    }
+
     // --- bounds union ---
 
     @Test
