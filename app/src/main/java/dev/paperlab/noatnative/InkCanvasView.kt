@@ -32,7 +32,8 @@ import java.util.Locale
 class InkCanvasView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
+    defStyleAttr: Int = 0,
+    private val mathEngine: MathEngine? = null
 ) : View(context, attrs, defStyleAttr) {
 
     /** The view transform (page <-> screen). Owned and set by PageView. */
@@ -45,7 +46,8 @@ class InkCanvasView @JvmOverloads constructor(
     internal var previousEraserPoint: PointF? = null
 
     /** Shared page-content renderer: paper + text + strokes + draft (one draw path). */
-    private val content = PageContent(ContextCompat.getColor(context, R.color.paper_color))
+    private val content =
+        PageContent(ContextCompat.getColor(context, R.color.paper_color), mathEngine ?: MathEngine())
 
     /**
      * The in-progress text edit drawn as a draft (never in the store, never

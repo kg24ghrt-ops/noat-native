@@ -39,6 +39,11 @@ class TextInputView @JvmOverloads constructor(
         filters = arrayOf(InputFilter.LengthFilter(MAX_TEXT_CHARS))
     }
 
+    /** Replaces the length cap: [MAX_TEXT_CHARS] for text, [MAX_MATH_CHARS] for math. */
+    fun setMaxChars(maxChars: Int) {
+        filters = arrayOf(InputFilter.LengthFilter(maxChars))
+    }
+
     override fun onDraw(canvas: Canvas) {
         // Never drawn: the real text is drawn by the page canvas path.
     }

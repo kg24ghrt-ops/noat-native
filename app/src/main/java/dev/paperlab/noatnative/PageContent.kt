@@ -8,9 +8,10 @@ import android.graphics.Paint
  * An in-progress text edit drawn as a draft: it is NEVER in the store and
  * NEVER in history. While a draft is shown, the committed item being edited
  * ([hiddenOriginal]) is not drawn; the draft itself is drawn by the same
- * canvas path as committed text, with a simple caret line at [caretIndex]
- * (selectionEnd) computed from the retained lines + [TextPaint.measureText],
- * so zooming needs no relayout.
+ * canvas path as committed text — wrapped lines for text ([TextLayout] +
+ * [TextPaint.measureText] caret) or the typeset formula box for math
+ * ([MathEngine.draw] with a small marker at the end of the box) — so zooming
+ * needs no relayout.
  */
 class DraftState(
     /** The draft item with its retained (recomputed-on-change) layout. */
@@ -31,7 +32,11 @@ class DraftState(
  * carry the [ViewTransform] (translate + scale + clip to the sheet); all
  * drawing is in page units. No bitmap caches anywhere.
  */
-class PageContent(paperColor: Int) {
+class PageContent(
+    paperColor: Int,
+    /** The math engine used to paint math drafts (the only place that touches the math library). */
+    private val mathEngine: MathEngine
+) {
 
     /** Renders the notebook-paper background (cream fill, blue ruling, red margin). */
     private val paperRenderer = PaperRenderer(paperColor)
@@ -39,7 +44,7 @@ class PageContent(paperColor: Int) {
     /** Fixed typed-text paint (black ink, system font, 12 pt), shared with the renderer. */
     private val textPaint = textPaint()
 
-    /** Caret paint: a simple 1 pt line at the caret offset. */
+    /** Caret paint: a simple 1 pt line at the caret offset (text and math drafts). */
     private val caretPaint = Paint().apply {
         color = Color.BLACK
         strokeWidth = 1f
@@ -48,8 +53,9 @@ class PageContent(paperColor: Int) {
 
     /**
      * Draws paper, committed text (hiding [draft]'s original when a draft is
-     * shown), strokes, and — when [draft] is not null — the draft text and
-     * caret. Export passes `draft = null`, so no draft or caret is exported.
+     * shown), strokes, and — when [draft] is not null — the draft text/math
+     * and caret. Export passes `draft = null`, so no draft or caret is
+     * exported.
      */
     fun drawContent(canvas: Canvas, renderer: StrokeRenderer, draft: DraftState?) {
         paperRenderer.draw(canvas)
@@ -58,15 +64,38 @@ class PageContent(paperColor: Int) {
         if (draft != null) drawDraft(canvas, draft)
     }
 
-    /** Draws the draft's wrapped lines on their own rules, exactly like committed text. */
+    /** Draws the draft: wrapped text lines on their own rules, or the typeset
+     * math formula box at its baseline with a marker at the box's end. A math
+     * item that is not laid out yet (engine not ready) or whose source is
+     * invalid draws as its plain source text, so the draft is never invisible. */
     private fun drawDraft(canvas: Canvas, draft: DraftState) {
         val item = draft.item
+        if (item.kind == ItemKind.MATH) {
+            val math = item.mathLayout
+            if (math == null) {
+                canvas.drawText(item.text, item.x, baselineY(item.lineIndex), textPaint)
+                val caretX = item.x + textPaint.measureText(item.text)
+                val baseline = baselineY(item.lineIndex)
+                canvas.drawLine(caretX, baseline - TEXT_SIZE_PT, caretX, baseline + BASELINE_LIFT_PT, caretPaint)
+                return
+            }
+            mathEngine.draw(canvas, math, item.x, baselineY(item.lineIndex))
+            drawMathMarker(canvas, item, math)
+            return
+        }
         val layout = item.layout ?: return
         for ((n, line) in layout.lines.withIndex()) {
             if (line.end <= line.start) continue
             canvas.drawText(item.text, line.start, line.end, item.x, baselineY(item.lineIndex + n), textPaint)
         }
         drawCaret(canvas, item, layout, draft.caretIndex)
+    }
+
+    /** Math draft caret: a small vertical marker at the end of the formula box. */
+    private fun drawMathMarker(canvas: Canvas, item: TextItem, math: MathLayout) {
+        val caretX = item.x + math.width
+        val baseline = baselineY(item.lineIndex)
+        canvas.drawLine(caretX, baseline - math.height, caretX, baseline + math.depth, caretPaint)
     }
 
     /**

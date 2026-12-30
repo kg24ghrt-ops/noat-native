@@ -64,6 +64,11 @@ const val TEXT_WIDTH_INSET_PT: Float = 8f
  */
 const val MAX_TEXT_CHARS: Int = 4000
 
+/** Maximum LaTeX source characters of one math item (input filter). Worst
+ * case 4 UTF-8 bytes per char -> 4_000 bytes, safely under
+ * [PageFile.MAX_TEXT_BYTES] (20_000). */
+const val MAX_MATH_CHARS: Int = 1000
+
 /** Ramer–Douglas–Peucker simplification tolerance in page units (0.2 pt). */
 const val SIMPLIFY_TOLERANCE_PT: Float = 0.2f
 

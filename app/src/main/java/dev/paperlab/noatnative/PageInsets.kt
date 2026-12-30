@@ -33,8 +33,11 @@ class PageInsets(
         touchController.paddingLeft = bars.left
         touchController.paddingTop = bars.top
         if (imeBottom > 0) {
-            // Keyboard visible: keep the edited line in view with a margin.
-            editController.editingLineIndex?.let { ensureLineVisible(it) }
+            // Keyboard visible: keep the edited line (for math, the whole
+            // formula box) in view with a margin.
+            editController.editingLineIndex?.let { line ->
+                ensureLineVisible(line, editController.editingMathHeight)
+            }
         }
         if (editController.isEditing && lastImeBottom > 0 && imeBottom == 0) {
             // The IME inset dropped to 0 while editing: the user dismissed the
@@ -50,13 +53,17 @@ class PageInsets(
     /**
      * Pans the transform (clamped; marks it user-owned) so the baseline of
      * ruled line [lineIndex] is visible with a margin above the keyboard (the
-     * bottom padding includes the IME). No-op when already visible.
+     * bottom padding includes the IME). For math edits [extraTopPt] (the
+     * formula box's height above the baseline, page units) is added to the
+     * top margin so the whole box, not just its baseline, stays visible.
+     * No-op when already visible.
      */
-    fun ensureLineVisible(lineIndex: Int) {
+    fun ensureLineVisible(lineIndex: Int, extraTopPt: Float) {
         val marginPx = EDIT_LINE_MARGIN_DP * view.resources.displayMetrics.density
+        val topScreen = view.toolbarBottom + marginPx + extraTopPt * view.transform.scale
         val moved = view.transform.panYToBand(
             baselineY(lineIndex),
-            view.toolbarBottom + marginPx,
+            topScreen,
             view.viewportHeight.toFloat() - marginPx
         )
         if (!moved) return

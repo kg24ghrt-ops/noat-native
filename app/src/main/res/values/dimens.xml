@@ -9,4 +9,8 @@
     <dimen name="metrics_pad_start">8dp</dimen>
     <dimen name="metrics_pad_top">24dp</dimen>
     <dimen name="metrics_text_pad">4dp</dimen>
+    <dimen name="math_helper_row_height">40dp</dimen>
+    <dimen name="math_helper_button_min_width">34dp</dimen>
+    <dimen name="math_helper_button_padding_horizontal">6dp</dimen>
+    <dimen name="math_helper_text_size">10sp</dimen>
 </resources>

@@ -18,30 +18,27 @@ import kotlin.math.min
  * ([Simplify], tolerance [SIMPLIFY_TOLERANCE_PT] page units; first and last
  * points kept), via [StrokeBuilder] (paths, bounds, [DrawChunk]s of max
  * extent [CHUNK_MAX_EXTENT_PT] page units for per-chunk culling). Typed text
- * lives in the same store; its wrapped-line layout is computed once at
- * commit/load by [TextLayoutEngine] — no bitmap caches anywhere.
- * [drawFinished] draws each chunk whose bounds intersect the canvas clip
- * (using [Canvas.getClipBounds], which works on all API levels), skipping
- * the rest; [drawText] culls whole text items the same way. The live stroke
- * is built incrementally in [livePath] with no per-event list copies.
- *
- * The eraser hits strokes AND text in one drag: hits accumulate in
- * [pendingErase] / [pendingEraseTexts] and [completeErase] hands the whole
- * batch to the store as ONE undoable action.
+ * and math live in the same store: text layouts are computed once at
+ * commit/load by [TextLayoutEngine]; math formula boxes are computed once at
+ * commit/load (after the math engine is ready) by [MathEngine] — no bitmap
+ * caches anywhere. [drawFinished] draws each chunk whose bounds intersect the
+ * canvas clip (using [Canvas.getClipBounds], which works on all API levels),
+ * skipping the rest; [drawText] culls whole text and math items the same way.
+ * The live stroke is built incrementally in [livePath] with no per-event list
+ * copies.
  *
  * All coordinates are page units (B5 PDF points). The canvas is expected to
- * already carry the [ViewTransform] (translate + scale + clip to the sheet)
- * when [drawFinished] / [drawText] is called; [Canvas.getClipBounds] then
- * returns page coordinates, so culling keeps working.
+ * already carry the [ViewTransform] when [drawFinished] / [drawText] is called;
+ * [Canvas.getClipBounds] then returns page coordinates, so culling works.
  */
-class CanvasStrokeRenderer : StrokeRenderer {
+class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer {
     private val store = StrokeStore()
     private val livePath = Path()
     private val livePoints = ArrayList<PointF>()
     private val color = 0xFF000000.toInt()
     private val width = PEN_WIDTH_PT
 
-    /** Bounds of points added since the last [takeDirtyBounds], expanded by [width]. */
+    // Bounds of points added since the last [takeDirtyBounds], expanded by [width].
     private val dirtyBounds = RectF()
 
     /** Reused clip rect for the per-frame culling test (no per-stroke allocation). */
@@ -128,8 +125,7 @@ class CanvasStrokeRenderer : StrokeRenderer {
     }
 
     override fun cancelStroke() {
-        // Discard the in-progress stroke without committing it as finished;
-        // a cancelled touch is not a completed stroke.
+        // Discard the in-progress stroke without committing it; a cancelled touch is not a completed stroke.
         livePath.reset()
         livePoints.clear()
         lastLivePoint = null
@@ -244,9 +240,10 @@ class CanvasStrokeRenderer : StrokeRenderer {
 
     /**
      * Rebuilds finished strokes from [strokes] and text items from [texts].
-     * Each loaded text item gets its wrapped-line layout computed once here
-     * (retained, never baked). Without adding history entries; marks the page
-     * as saved.
+     * Each loaded item gets its retained layout computed once here (wrapped
+     * lines for text via [TextLayoutEngine]; math formula boxes via
+     * [layoutMathItems] once the engine is ready). Without adding history
+     * entries; marks the page as saved.
      */
     override fun loadPage(strokes: List<StrokeData>, texts: List<TextItem>) {
         // .noat stores only the simplified points, so raw == kept for loaded strokes.
@@ -259,11 +256,28 @@ class CanvasStrokeRenderer : StrokeRenderer {
             StrokeBuilder.geometry(pts, s.color, s.width, pts.size, pts.size)
         }
         val textItems = texts.map { t ->
-            val item = TextItem(t.text, t.x, t.lineIndex)
-            item.layout = layoutEngine.computeLayout(t.text, t.x, t.lineIndex)
+            val item = TextItem(t.text, t.x, t.lineIndex, t.kind)
+            if (t.kind == ItemKind.TEXT) {
+                item.layout = layoutEngine.computeLayout(t.text, t.x, t.lineIndex)
+            }
             item
         }
         store.replaceWith(geometry, textItems)
+        if (mathEngine.isReady) layoutMathItems()
+    }
+
+    /**
+     * Lays out every loaded math item without a retained formula box, once
+     * the math engine is ready (main thread only). Items whose source does
+     * not parse keep a null layout and draw as plain source text.
+     */
+    fun layoutMathItems() {
+        if (!mathEngine.isReady) return
+        for (item in store.texts) {
+            if (item.kind == ItemKind.MATH && item.mathLayout == null) {
+                item.mathLayout = mathEngine.layout(item.text)
+            }
+        }
     }
 
     override val inProgressPath: Path
@@ -281,7 +295,7 @@ class CanvasStrokeRenderer : StrokeRenderer {
     override val chunkCount: Int
         get() = store.all.sumOf { it.drawChunks.size }
 
-    /** Returns the accumulated dirty rect and resets it. */
+    // Returns the accumulated dirty rect and resets it.
     override fun takeDirtyBounds(): RectF {
         val result = RectF(dirtyBounds)
         dirtyBounds.setEmpty()
@@ -293,10 +307,8 @@ class CanvasStrokeRenderer : StrokeRenderer {
 
     override fun drawFinished(canvas: Canvas) {
         // [Canvas.getClipBounds] works on all API levels (unlike
-        // [Canvas.quickReject], which is API 30+). Fetch once per call, no
-        // per-stroke allocation. Strokes are culled at stroke level first
-        // (coarse bounds), then per chunk (tight bounds), so a long stroke is
-        // redrawn only where the clip actually touches it.
+        // [Canvas.quickReject], API 30+). Fetch once per call; cull at stroke
+        // level, then per chunk.
         if (!canvas.getClipBounds(clipRect)) return
         for (s in store.all) {
             if (s in pendingErase) continue // erased this drag: hide until completeErase commits
@@ -311,26 +323,55 @@ class CanvasStrokeRenderer : StrokeRenderer {
     }
 
     override fun drawText(canvas: Canvas, hidden: TextItem?) {
-        // Same culling as strokes: whole items are skipped when their retained
-        // total bounds miss the canvas clip. Items pending erase are hidden;
-        // the item being edited ([hidden]) is drawn as a draft instead.
+        // Same culling as strokes; items pending erase are hidden; the item
+        // being edited ([hidden]) is drawn as a draft. Math items are painted
+        // through [MathEngine.draw]; an unlaid-out or invalid formula draws
+        // as its plain source text so it is never invisible.
         if (!canvas.getClipBounds(clipRect)) return
         for (item in store.texts) {
             if (item === hidden) continue
             if (item in pendingEraseTexts) continue
-            val layout = item.layout ?: continue
-            if (!intersectsText(clipRect, layout.totalBounds)) continue
-            val text = item.text
-            for ((n, line) in layout.lines.withIndex()) {
-                if (line.end <= line.start) continue
-                canvas.drawText(text, line.start, line.end, item.x, baselineY(item.lineIndex + n), typedPaint)
+            when (item.kind) {
+                ItemKind.TEXT -> {
+                    val layout = item.layout ?: continue
+                    if (!intersectsText(clipRect, layout.totalBounds)) continue
+                    val text = item.text
+                    for ((n, line) in layout.lines.withIndex()) {
+                        if (line.end <= line.start) continue
+                        canvas.drawText(text, line.start, line.end, item.x, baselineY(item.lineIndex + n), typedPaint)
+                    }
+                }
+                ItemKind.MATH -> {
+                    val math = item.mathLayout
+                    if (math == null) {
+                        // Not laid out yet (engine not ready) or invalid LaTeX:
+                        // draw the source as plain text at the baseline.
+                        val bounds = TextBounds(
+                            item.x,
+                            baselineY(item.lineIndex) - TEXT_SIZE_PT,
+                            item.x + typedPaint.measureText(item.text),
+                            baselineY(item.lineIndex) + BASELINE_LIFT_PT
+                        )
+                        if (!intersectsText(clipRect, bounds)) continue
+                        canvas.drawText(item.text, item.x, baselineY(item.lineIndex), typedPaint)
+                    } else {
+                        val bounds = TextBounds(
+                            item.x,
+                            baselineY(item.lineIndex) - math.height,
+                            item.x + math.width,
+                            baselineY(item.lineIndex) + math.depth
+                        )
+                        if (!intersectsText(clipRect, bounds)) continue
+                        mathEngine.draw(canvas, math, item.x, baselineY(item.lineIndex))
+                    }
+                }
             }
         }
     }
 
     private fun expandDirty(x: Float, y: Float) {
-        // Expanded by the stroke width so the round cap/join rendering around
-        // each point is covered by the invalidation.
+        // Expanded by the stroke width so the round cap/join rendering is
+        // covered by the invalidation.
         if (dirtyBounds.isEmpty) {
             dirtyBounds.set(x - width, y - width, x + width, y + width)
         } else {
@@ -341,7 +382,7 @@ class CanvasStrokeRenderer : StrokeRenderer {
         }
     }
 
-    /** True when [clip] (a [Rect]) and [bounds] (a [RectF]) overlap. No allocation. */
+    // True when [clip] (a [Rect]) and [bounds] (a [RectF]) overlap. No allocation.
     private fun intersects(clip: Rect, bounds: RectF): Boolean {
         return bounds.left < clip.right.toFloat()
             && bounds.right > clip.left.toFloat()
@@ -349,7 +390,7 @@ class CanvasStrokeRenderer : StrokeRenderer {
             && bounds.bottom > clip.top.toFloat()
     }
 
-    /** True when [clip] (a [Rect]) and retained text [bounds] overlap. No allocation. */
+    // True when [clip] (a [Rect]) and retained text [bounds] overlap. No allocation.
     private fun intersectsText(clip: Rect, bounds: TextBounds): Boolean {
         return bounds.minX < clip.right.toFloat()
             && bounds.maxX > clip.left.toFloat()

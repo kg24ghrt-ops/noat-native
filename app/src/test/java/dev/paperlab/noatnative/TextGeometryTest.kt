@@ -217,6 +217,37 @@ public class TextGeometryTest {
     }
 
     @Test
+    public fun textTapTargetMathItemCoversUpwardBands() {
+        // Math item on line 5 whose box reaches up to cover lines 4 and 5.
+        val item = TextItem("\\frac{1}{2}", TEXT_START_X_PT, 5, ItemKind.MATH)
+        item.mathLayout = MathLayout(20f, 15f, 10f) // height+depth = 25 -> bandCount = 2
+        val y5 = baselineY(5)
+        assertEquals(item, textTapTarget(listOf(item), TEXT_START_X_PT + 10f, baselineY(4)))
+        assertEquals(item, textTapTarget(listOf(item), TEXT_START_X_PT + 10f, y5))
+        assertNull(textTapTarget(listOf(item), TEXT_START_X_PT + 10f, baselineY(6)))
+    }
+
+    @Test
+    public fun textTapTargetMathRespectsMarginSide() {
+        val marginItem = TextItem("m", TEXT_MARGIN_START_X_PT, 5, ItemKind.MATH)
+        marginItem.mathLayout = MathLayout(10f, 10f, 10f) // bandCount 2: covers 4..5
+        val bodyItem = TextItem("b", TEXT_START_X_PT, 5, ItemKind.MATH)
+        bodyItem.mathLayout = MathLayout(10f, 10f, 10f)
+        val y = baselineY(5)
+        assertEquals(marginItem, textTapTarget(listOf(marginItem, bodyItem), 10f, y))
+        assertNull(textTapTarget(listOf(bodyItem), 10f, y))
+        assertEquals(bodyItem, textTapTarget(listOf(marginItem, bodyItem), 100f, y))
+        assertNull(textTapTarget(listOf(marginItem), 100f, y))
+    }
+
+    @Test
+    public fun textTapTargetSkipsMathWithoutLayout() {
+        val y = baselineY(5)
+        val orphan = TextItem("\\pi", TEXT_START_X_PT, 5, ItemKind.MATH)
+        assertNull(textTapTarget(listOf(orphan), 100f, y))
+    }
+
+    @Test
     public fun textTapTargetClampsToFirstAndLastRuledLine() {
         val first = linedItem("first", TEXT_START_X_PT, FIRST_RULED_LINE_INDEX, 1)
         // A tap far above the first ruled line clamps to it.
@@ -233,6 +264,29 @@ public class TextGeometryTest {
         val laid = linedItem("laid", 0f, FIRST_RULED_LINE_INDEX, 1)
         assertNull(textTapTarget(listOf(orphan), 5f, y))
         assertEquals(laid, textTapTarget(listOf(orphan, laid), 5f, y))
+    }
+
+    // --- coveredLines ---
+
+    @Test
+    public fun coveredLinesTextExtendsDownward() {
+        val item = linedItem("wrapped text item", TEXT_START_X_PT, 5, 3)
+        assertEquals(5..7, coveredLines(item))
+    }
+
+    @Test
+    public fun coveredLinesMathExtendsUpward() {
+        val item = TextItem("\\frac{1}{2}", TEXT_START_X_PT, 5, ItemKind.MATH)
+        item.mathLayout = MathLayout(20f, 30f, 10f)
+        // height+depth = 40 pt, spacing ≈ 19.84 pt -> bandCount = 3 -> lines 3..5.
+        assertEquals(3..5, coveredLines(item))
+    }
+
+    @Test
+    public fun coveredLinesMathSingleBand() {
+        val item = TextItem("\\pi", TEXT_START_X_PT, 5, ItemKind.MATH)
+        item.mathLayout = MathLayout(10f, 10f, 4f)
+        assertEquals(5..5, coveredLines(item))
     }
 
     // --- bounds union ---

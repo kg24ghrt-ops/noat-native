@@ -80,9 +80,9 @@ public class PageFileTest {
         val v1 = bytes.copyOfRange(0, bytes.size)
         v1[4] = 1
         assertNull("version 1", PageFile.decode(v1))
-        val v4 = bytes.copyOfRange(0, bytes.size)
-        v4[4] = 4
-        assertNull("version 4", PageFile.decode(v4))
+        val v5 = bytes.copyOfRange(0, bytes.size)
+        v5[4] = 5
+        assertNull("version 5", PageFile.decode(v5))
     }
 
     @Test
@@ -219,5 +219,74 @@ public class PageFileTest {
             threw = true
         }
         assertTrue("encode rejects too many points", threw)
+    }
+
+    @Test
+    public fun v4RoundTripWithMathItem() {
+        val strokes = emptyList<StrokeData>()
+        val texts = listOf(
+            TextItem("\\frac{1}{2} \\Delta", 35f, 7, ItemKind.MATH),
+            TextItem("plain text", 10f, 5, ItemKind.TEXT)
+        )
+        val bytes = PageFile.encode(strokes, texts)
+        val decoded = PageFile.decode(bytes)
+        assertTrue("decode succeeded", decoded != null)
+        assertEquals(2, decoded!!.texts.size)
+        assertEquals(ItemKind.MATH, decoded.texts[0].kind)
+        assertEquals("\\frac{1}{2} \\Delta", decoded.texts[0].text)
+        assertEquals(35f, decoded.texts[0].x, 0.0001f)
+        assertEquals(7, decoded.texts[0].lineIndex)
+        assertEquals(ItemKind.TEXT, decoded.texts[1].kind)
+        assertEquals("plain text", decoded.texts[1].text)
+    }
+
+    @Test
+    public fun v3FileStillDecodes() {
+        // Hand-craft a version 3 file: no kind byte in text items.
+        val text = "hello"
+        val bytes = text.encodeToByteArray()
+        val buf = ByteArray(18 + 4 + 12 + bytes.size)
+        byteArrayOf(0x4E, 0x4F, 0x41, 0x54).copyInto(buf, 0) // "NOAT"
+        buf[4] = 3; buf[5] = 0 // version 3
+        // page width/height f32 (zeros are fine for the decode path's range check? no: lineIndex must be <= last ruled line)
+        writeF32(buf, 6, PAGE_WIDTH)
+        writeF32(buf, 10, PAGE_HEIGHT)
+        writeU32(buf, 14, 0) // strokeCount
+        writeU32(buf, 18, 1) // textCount
+        writeF32(buf, 22, 10f) // x
+        writeU32(buf, 26, 5) // lineIndex
+        writeU32(buf, 30, bytes.size.toLong()) // byteLength
+        bytes.copyInto(buf, 34)
+        val decoded = PageFile.decode(buf)
+        assertTrue("v3 decode succeeded", decoded != null)
+        assertEquals(1, decoded!!.texts.size)
+        assertEquals(ItemKind.TEXT, decoded.texts[0].kind) // no kind byte -> TEXT
+        assertEquals("hello", decoded.texts[0].text)
+        assertEquals(10f, decoded.texts[0].x, 0.0001f)
+        assertEquals(5, decoded.texts[0].lineIndex)
+    }
+
+    @Test
+    public fun invalidMathKindRejected() {
+        val texts = listOf(TextItem("x", 10f, 5, ItemKind.TEXT))
+        val bytes = PageFile.encode(emptyList(), texts)
+        // Kind byte sits right after byteLength: offset 22 + 12 = 34.
+        bytes[34] = 9 // not 0 or 1
+        assertNull("invalid kind rejected", PageFile.decode(bytes.copyOfRange(0, bytes.size)))
+    }
+
+    private fun writeF32(b: ByteArray, off: Int, value: Float) {
+        val bits = java.lang.Float.floatToRawIntBits(value)
+        b[off] = (bits and 0xFF).toByte()
+        b[off + 1] = ((bits shr 8) and 0xFF).toByte()
+        b[off + 2] = ((bits shr 16) and 0xFF).toByte()
+        b[off + 3] = ((bits shr 24) and 0xFF).toByte()
+    }
+
+    private fun writeU32(b: ByteArray, off: Int, value: Long) {
+        b[off] = (value and 0xFF).toByte()
+        b[off + 1] = ((value shr 8) and 0xFF).toByte()
+        b[off + 2] = ((value shr 16) and 0xFF).toByte()
+        b[off + 3] = ((value shr 24) and 0xFF).toByte()
     }
 }

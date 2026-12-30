@@ -124,6 +124,7 @@ class PageToolbar @JvmOverloads constructor(
                 Tool.PEN -> R.string.toolbar_pen
                 Tool.ERASER -> R.string.toolbar_eraser
                 Tool.TEXT -> R.string.toolbar_text
+                Tool.MATH -> R.string.toolbar_math
             }
         )
     }

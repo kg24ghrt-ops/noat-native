@@ -13,9 +13,9 @@ android {
         minSdk = 24
         targetSdk = 36
 
-        val buildNumber = (project.findProperty("buildNumber") as? String)?.toInt() ?: 23
+        val buildNumber = (project.findProperty("buildNumber") as? String)?.toInt() ?: 24
         versionCode = buildNumber
-        versionName = "1.9.1"
+        versionName = "1.10.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -68,6 +68,11 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
+
+    // jlatexmath-android 0.2.0 (GPL v2 with classpath exception) — typesets LaTeX
+    // formulas onto an Android Canvas. Only MathEngine touches this library.
+    // Its greek/cyrillic font artifacts are intentionally NOT added.
+    implementation("ru.noties:jlatexmath-android:0.2.0")
 
     testImplementation("junit:junit:4.13.2")
 }
