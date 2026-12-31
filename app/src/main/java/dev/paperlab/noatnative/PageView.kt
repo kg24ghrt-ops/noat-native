@@ -200,6 +200,8 @@ class PageView @JvmOverloads constructor(
         )
         addView(mathPaletteController.palette)
         addView(mathPaletteController.unicodeRow)
+        touchController = PageTouchController(transform, canvas, renderer, liveView, this, editController)
+        pageInsets = PageInsets(this, touchController, editController, mathPaletteController)
         // Re-pan the edited line whenever the palette's height changes
         // (category switch, grid toggle) or when it first appears.
         mathPaletteController.palette.onHeightChanged = { pageInsets.setPaletteBottomAndReposition() }
@@ -223,8 +225,6 @@ class PageView @JvmOverloads constructor(
             scheduleAutosave()
         }
 
-        touchController = PageTouchController(transform, canvas, renderer, liveView, this, editController)
-        pageInsets = PageInsets(this, touchController, editController, mathPaletteController)
 
         // Warm up the math engine (library init + a trivial parse) on a
         // background thread; when ready, lay out all loaded math items and
