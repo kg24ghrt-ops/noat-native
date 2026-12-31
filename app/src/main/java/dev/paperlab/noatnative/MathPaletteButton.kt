@@ -9,7 +9,11 @@ import androidx.core.content.ContextCompat
 
 /**
  * A single palette button. Draws [entry.previewLatex] through [MathEngine.draw]
- * centred on the canvas at [PREVIEW_SIZE_PT], smaller than [MATH_SIZE_PT].
+ * centred on the canvas. The typeset box is scaled so a single-line preview is
+ * about [PREVIEW_TARGET_HEIGHT_DP] tall and shrinks (uniformly) when the box is
+ * wider or taller than the button's content area, so nothing is clipped. The
+ * canvas is never scaled up beyond [MAX_SCALE] times the base size.
+ *
  * On layout failure falls back to a short plain label. No bitmap cache: the
  * retained [MathLayout] is drawn directly every frame.
  *
@@ -25,17 +29,23 @@ class MathPaletteButton @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     companion object {
-        /** Preview size in page units, smaller than [MATH_SIZE_PT] (14 pt). */
-        const val PREVIEW_SIZE_PT: Float = 10f
+        /** Target height of a single-line preview, in dp. */
+        const val PREVIEW_TARGET_HEIGHT_DP: Float = 18f
         /** Minimum width in dp. */
         const val MIN_WIDTH_DP: Float = 44f
+        /** Maximum width in dp (wide entries such as matrices and column layouts). */
+        const val MAX_WIDTH_DP: Float = 88f
         /** Minimum height in dp. */
         const val MIN_HEIGHT_DP: Float = 40f
+        /** The canvas is never scaled up beyond this multiple of the base size. */
+        const val MAX_SCALE: Float = 1.6f
     }
 
     private val density: Float = context.resources.displayMetrics.density
     private val minWidthPx: Int = (MIN_WIDTH_DP * density + 0.5f).toInt()
+    private val maxWidthPx: Int = (MAX_WIDTH_DP * density + 0.5f).toInt()
     private val minHeightPx: Int = (MIN_HEIGHT_DP * density + 0.5f).toInt()
+    private val defaultWidthPx: Int = (60f * density + 0.5f).toInt()
 
     /** Retained typeset preview layout, created lazily via [tryLayout]. */
     private var mathLayout: MathLayout? = null
@@ -43,9 +53,6 @@ class MathPaletteButton @JvmOverloads constructor(
     private var layoutAttempted: Boolean = false
     /** True when the preview LaTeX could not be typeset. */
     private var layoutFailed: Boolean = false
-
-    /** Reused across draws; its canvas is set per call. Created lazily. */
-    private val g2 by lazy { ru.noties.jlatexmath.awt.AndroidGraphics2D() }
 
     /** Paint for the fallback label. */
     private val labelPaint = Paint().apply {
@@ -71,6 +78,7 @@ class MathPaletteButton @JvmOverloads constructor(
         layoutAttempted = true
         mathLayout = mathEngine.layout(entry.previewLatex)
         if (mathLayout == null) layoutFailed = true
+        requestLayout()
         invalidate()
     }
 
@@ -82,6 +90,32 @@ class MathPaletteButton @JvmOverloads constructor(
         tryLayout()
     }
 
+    /** Scale to draw the typeset box at target height, shrinking to fit width, capped at [MAX_SCALE]. */
+    private fun computeScale(): Float {
+        val layout = mathLayout ?: return 1f
+        val boxHeight = layout.height + layout.depth
+        var scale = if (boxHeight > 0) (PREVIEW_TARGET_HEIGHT_DP * density) / boxHeight else 1f
+        // Shrink uniformly so the box is not clipped horizontally.
+        val pad = 8f * density
+        val innerWidth = width - pad
+        if (layout.width > 0 && innerWidth > 0) {
+            scale = kotlin.math.min(scale, innerWidth / layout.width)
+        }
+        // Never scale up beyond MAX_SCALE times the base size.
+        return scale.coerceAtMost(MAX_SCALE).coerceAtLeast(0.01f)
+    }
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val desiredW = mathLayout?.let { layout ->
+            val scale = computeScale()
+            (layout.width * scale + 8f * density + 2f).coerceIn(minWidthPx.toFloat(), maxWidthPx.toFloat()).toInt()
+        } ?: defaultWidthPx
+        val desiredH = minHeightPx
+        val w = resolveSizeAndState(desiredW.coerceIn(minWidthPx, maxWidthPx), widthSpec, 0)
+        val h = resolveSizeAndState(desiredH, heightSpec, 0)
+        setMeasuredDimension(w, h)
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (layoutFailed || mathLayout == null) {
@@ -90,12 +124,19 @@ class MathPaletteButton @JvmOverloads constructor(
         }
         val layout = mathLayout!!
         val icon = layout.icon ?: return
-        // Centre the icon horizontally.
-        val x = (width - layout.width) / 2f
-        // Centre the icon vertically: baseline so the icon's top-to-bottom
-        // extent is centred in the view.
-        val baselineY = height / 2f + (layout.height - layout.depth) / 2f
+
+        val scale = computeScale()
+        val cx = width / 2f
+        val cy = height / 2f
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.scale(scale, scale)
+        // Origin is now the button centre. Centre the typeset box at the origin:
+        // left edge at -width/2, baseline so the box's vertical centre is at 0.
+        val x = -layout.width / 2f
+        val baselineY = (layout.height - layout.depth) / 2f
         mathEngine.draw(canvas, layout, x, baselineY)
+        canvas.restore()
     }
 
     /** Draws the accessibility label centred when the preview cannot be typeset. */

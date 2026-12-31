@@ -1,5 +1,4 @@
 package dev.paperlab.noatnative
-
 import android.app.Activity
 import android.content.Context
 import android.util.AttributeSet
@@ -201,6 +200,9 @@ class PageView @JvmOverloads constructor(
         )
         addView(mathPaletteController.palette)
         addView(mathPaletteController.unicodeRow)
+        // Re-pan the edited line whenever the palette's height changes
+        // (category switch, grid toggle) or when it first appears.
+        mathPaletteController.palette.onHeightChanged = { pageInsets.setPaletteBottomAndReposition() }
         refreshPalette()
         // The live stroke is drawn by liveView (dirty rect invalidates
         // liveView, not canvas); canvas draws finished strokes only.
@@ -222,13 +224,15 @@ class PageView @JvmOverloads constructor(
         }
 
         touchController = PageTouchController(transform, canvas, renderer, liveView, this, editController)
-        pageInsets = PageInsets(this, touchController, editController)
+        pageInsets = PageInsets(this, touchController, editController, mathPaletteController)
 
         // Warm up the math engine (library init + a trivial parse) on a
-        // background thread; when ready, lay out all loaded math items.
+        // background thread; when ready, lay out all loaded math items and
+        // (re)layout any palette buttons that were created before ready.
         mathEngine.warmUp(context) {
             renderer.layoutMathItems()
             canvas.invalidate()
+            mathPaletteController.palette.retryAllLayouts()
         }
 
         // Load exactly once, before the first draw. fitWidth is intentionally
@@ -276,6 +280,9 @@ class PageView @JvmOverloads constructor(
     /** Shows the palette for MATH sessions, the Unicode row for TEXT sessions. */
     private fun refreshPalette() {
         mathPaletteController.refresh(editController.editingKind)
+        // The palette/row just appeared or changed height: re-pan the edited
+        // line so it stays fully above it.
+        pageInsets.setPaletteBottomAndReposition()
     }
 
     /** Delegates touch to the gesture state machine. */

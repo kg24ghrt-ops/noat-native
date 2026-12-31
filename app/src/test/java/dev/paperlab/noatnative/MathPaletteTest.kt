@@ -102,6 +102,119 @@ public class MathPaletteTest {
         assertEquals(3, counts[MathPaletteCategory.PROBABILITY] ?: -1)
     }
 
+    @Test
+    public fun noStrayHlineOrTimesLiteral() {
+        // "hline" and "times" must only appear as LaTeX commands (\hline, \times),
+        // never as literal text left over from a mis-escaped row break.
+        val known = setOf("hline", "times")
+        for (entry in MathPalette.all) {
+            for ((label, text) in listOf("preview" to entry.previewLatex, "insert" to entry.insertText)) {
+                // A "\\" row break immediately followed by a letter run equal to a known
+                // command name means the command backslash was swallowed (e.g. "\\times"
+                // is a row break + literal "times", not the \times command).
+                var i = 0
+                while (i < text.length - 1) {
+                    if (text[i] == '\\' && text[i + 1] == '\\') {
+                        var j = i + 2
+                        while (j < text.length && Character.isLetter(text[j])) {
+                            j++
+                        }
+                        val word = text.substring(i + 2, j)
+                        if (word in known) {
+                            assertFalse(
+                                "row break followed by literal '$word' in $label of " +
+                                    "${entry.category.displayName} (${entry.accessibilityLabel}): $text",
+                                false
+                            )
+                        }
+                        i = j
+                    } else {
+                        i++
+                    }
+                }
+                // Also reject the bare words appearing anywhere not preceded by a backslash.
+                for (word in known) {
+                    var idx = text.indexOf(word)
+                    while (idx >= 0) {
+                        val precededByBackslash = idx > 0 && text[idx - 1] == '\\'
+                        assertFalse(
+                            "literal '$word' outside a command in $label of " +
+                                "${entry.category.displayName} (${entry.accessibilityLabel}): $text",
+                            !precededByBackslash
+                        )
+                        idx = text.indexOf(word, idx + word.length)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public fun environmentInsertMatchesPreview() {
+        // For every entry whose preview uses a \begin{...\end{...} environment,
+        // the insert text uses the same environment names and the same counts of
+        // "\\" row breaks and "\hline" rules as the preview.
+        val envRegex = Regex("\\\\begin\\{(\\w+)\\}")
+        for (entry in MathPalette.all) {
+            val previewEnvs = envRegex.findAll(entry.previewLatex).map { it.groupValues[1] }.toList()
+            if (previewEnvs.isEmpty()) continue
+            val insertEnvs = envRegex.findAll(entry.insertText).map { it.groupValues[1] }.toList()
+            assertEquals(
+                "environment names differ in ${entry.accessibilityLabel}",
+                previewEnvs.sorted(), insertEnvs.sorted()
+            )
+            assertEquals(
+                "\\\\ row break count differs in ${entry.accessibilityLabel}",
+                countRowBreaks(entry.previewLatex), countRowBreaks(entry.insertText)
+            )
+            assertEquals(
+                "\\\\hline count differs in ${entry.accessibilityLabel}",
+                countOccurrences(entry.previewLatex, "\\hline"), countOccurrences(entry.insertText, "\\hline")
+            )
+        }
+    }
+
+    @Test
+    public fun columnTemplatesPutCaretInFirstSlot() {
+        val addition = MathPalette.entriesFor(MathPaletteCategory.ARITHMETIC)
+            .first { it.accessibilityLabel == "column addition" }
+        val (addResult, addCaret) = insertSnippetPure("", 0, 0, 0, addition.insertText, addition.cursorBack)
+        assertEquals('{', addResult[addCaret - 1])
+        assertEquals('}', addResult[addCaret])
+
+        val multiplication = MathPalette.entriesFor(MathPaletteCategory.ARITHMETIC)
+            .first { it.accessibilityLabel == "column multiplication" }
+        val (mulResult, mulCaret) = insertSnippetPure("", 0, 0, 0, multiplication.insertText, multiplication.cursorBack)
+        assertEquals('{', mulResult[mulCaret - 1])
+        assertEquals('}', mulResult[mulCaret])
+    }
+
+    private fun countRowBreaks(text: String): Int {
+        var count = 0
+        var i = 0
+        while (i < text.length - 1) {
+            if (text[i] == '\\' && text[i + 1] == '\\') {
+                count++
+                i += 2
+            } else {
+                i++
+            }
+        }
+        return count
+    }
+
+    private fun countOccurrences(text: String, word: String): Int {
+        var count = 0
+        var idx = 0
+        while (true) {
+            idx = text.indexOf(word, idx)
+            if (idx < 0) break
+            count++
+            idx += word.length
+        }
+        return count
+    }
+
     private fun isBalanced(text: String): Boolean {
         var depth = 0
         for (ch in text) {

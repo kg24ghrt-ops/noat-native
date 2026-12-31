@@ -95,3 +95,52 @@ fun insertSnippetPure(
         .coerceIn(0, clampedCaret + insertText.length)
     return newText to newPos
 }
+
+/**
+ * Result of [insertSnippetPureWithRange]: the new text, the new caret offset,
+ * and the range of [text] that was replaced ([replaceStart]..[replaceEnd]).
+ */
+data class SnippetResult(
+    val newText: String,
+    val newPos: Int,
+    /** Start of the replaced range in the original text. */
+    val replaceStart: Int,
+    /** End (exclusive) of the replaced range in the original text. */
+    val replaceEnd: Int
+)
+
+/**
+ * Like [insertSnippetPure] but also returns the replaced range, so the caller
+ * can apply the change to an [Editable] without replacing the whole buffer.
+ */
+fun insertSnippetPureWithRange(
+    text: String,
+    caret: Int,
+    selectionStart: Int,
+    selectionEnd: Int,
+    insertText: String,
+    cursorBack: Int
+): SnippetResult {
+    val clampedCaret = caret.coerceIn(0, text.length)
+    val clampedStart = selectionStart.coerceIn(0, text.length)
+    val clampedEnd = selectionEnd.coerceIn(0, text.length)
+
+    if (clampedStart != clampedEnd) {
+        val selected = text.subSequence(clampedStart, clampedEnd).toString()
+        val firstBrace = insertText.indexOf("{}")
+        val wrapped = if (firstBrace >= 0) {
+            insertText.replaceRange(firstBrace, firstBrace + 2, "{$selected}")
+        } else {
+            insertText
+        }
+        val newText = text.replaceRange(clampedStart, clampedEnd, wrapped)
+        val newPos = (clampedStart + wrapped.length - cursorBack)
+            .coerceIn(0, clampedStart + wrapped.length)
+        return SnippetResult(newText, newPos, clampedStart, clampedEnd)
+    }
+
+    val newText = text.replaceRange(clampedCaret, clampedCaret, insertText)
+    val newPos = (clampedCaret + insertText.length - cursorBack)
+        .coerceIn(0, clampedCaret + insertText.length)
+    return SnippetResult(newText, newPos, clampedCaret, clampedCaret)
+}

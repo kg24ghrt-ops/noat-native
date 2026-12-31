@@ -36,28 +36,29 @@ object MathPaletteNumbers {
  */
 object MathPaletteArithmetic {
     val entries: List<MathPaletteEntry> = listOf(
-        // Column addition: preview shows a worked example, insert is a template.
+        // Column addition: preview shows a worked example, insert is a template
+        // with the numbers replaced by {} slots.
         MathPaletteEntry(
             MathPaletteCategory.ARITHMETIC,
             "\\begin{array}{r}12\\\\+34\\\\\\hline46\\end{array}",
-            "\\begin{array}{r}{}\\\\+{}\\\\\\\\hline{}\\end{array}",
-            0,
+            "\\begin{array}{r}{}\\\\+{}\\\\\\hline{}\\end{array}",
+            27,
             "column addition"
         ),
         // Column subtraction.
         MathPaletteEntry(
             MathPaletteCategory.ARITHMETIC,
             "\\begin{array}{r}54\\\\-23\\\\\\hline31\\end{array}",
-            "\\begin{array}{r}{}\\\\-{}\\\\\\\\hline{}\\end{array}",
-            0,
+            "\\begin{array}{r}{}\\\\-{}\\\\\\hline{}\\end{array}",
+            27,
             "column subtraction"
         ),
         // Column multiplication.
         MathPaletteEntry(
             MathPaletteCategory.ARITHMETIC,
             "\\begin{array}{r}12\\\\\\times 3\\\\\\hline36\\end{array}",
-            "\\begin{array}{r}{}\\\\\\\\times {}\\\\\\\\hline{}\\end{array}",
-            0,
+            "\\begin{array}{r}{}\\times{}\\\\\\\\hline{}\\end{array}",
+            31,
             "column multiplication"
         ),
         // Long division: \longdiv{divisor}{dividend}.

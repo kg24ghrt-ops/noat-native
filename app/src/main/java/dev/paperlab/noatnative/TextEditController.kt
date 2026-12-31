@@ -265,7 +265,7 @@ class TextEditController(
     fun insertSnippet(insertText: String, cursorBack: Int) {
         val s = session ?: return
         val editable = inputView.text
-        val (newText, newPos) = insertSnippetPure(
+        val res = insertSnippetPureWithRange(
             editable.toString(),
             caretIndex,
             inputView.selectionStart,
@@ -273,8 +273,8 @@ class TextEditController(
             insertText,
             cursorBack
         )
-        editable.replace(0, editable.length, newText)
-        inputView.setSelection(newPos)
+        editable.replace(res.replaceStart, res.replaceEnd, res.newText)
+        inputView.setSelection(res.newPos)
     }
 
     /** Pushes the current draft state to the canvas and redraws it. */
