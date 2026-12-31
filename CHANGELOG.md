@@ -1,5 +1,54 @@
 # Changelog
 
+## 1.11.2 (2026-12-31) — Math palette round 3 fixes
+
+### Fixed
+- Math palette snippet insertion on non-empty text: `TextEditController.insertSnippet` now applies
+  `SnippetResult.insertedText` (the exact string for the replaced range) instead of `newText` (the
+  whole buffer), so palette taps no longer duplicate existing text. Added pure tests verifying
+  `replace(replaceStart, replaceEnd, insertedText) == newText` for insert at end, middle, and with
+  a selection.
+- Delete / backspace key does nothing while editing a math formula: `TextInputView` now overrides
+  `onCreateInputConnection` to handle `KEYCODE_DEL` directly on the `Editable` (selection or char
+  before the caret, surrogate-pair safe), clamps `deleteSurroundingText`/`deleteSurroundingTextInCodePoints`
+  to real `Editable` bounds when the IME's text view is stale, and logs all input connection calls
+  under tag `NoatInput`. Structural backspace in math sessions deletes an empty `"{}"` slot in one
+  step (pure `backspaceEmptySlot` function, unit-tested). Input type gained
+  `TYPE_TEXT_FLAG_NO_SUGGESTIONS` and `TYPE_TEXT_VARIATION_VISIBLE_PASSWORD` to suppress
+  autocorrect/composing. `TextEditController.onDraftTextChanged` logs text/caret/kind, and
+  `mathEngine.layout` now catches `Throwable` and falls back to plain-source layout so a layout
+  error can never block editing.
+
+## 1.11.1 (2026-12-31) — Math palette round 2 fixes
+
+### Fixed
+- Math palette column multiplication: the insert text now mirrors the preview
+  structure (two rows, then a rule, then the result) and decodes to exactly
+  `\begin{array}{r}{}\\\times{}\\\hline{}\end{array}`, with the caret placed
+  between the braces of the first `{}`. Added a pure LaTeX row/rule tokenizer
+  test asserting that the structural token sequence of every environment-based
+  insert text matches its preview, plus exact decoded insert-text assertions for
+  column addition, subtraction and multiplication.
+- Palette inset double count: `paletteBottomInset()` now returns the visible
+  palette's own height once laid out instead of `view.height - visible.top`,
+  which included the bottom padding and subtracted the keyboard height twice.
+  The bottom bound is computed by the pure `bottomScreenPx(viewportHeight,
+  margin, paletteHeight)` (1200 - 36 - 330 = 834 px), unit-tested, and the
+  reposition is skipped until the palette has been laid out.
+
+## 1.11.0 (2026-12-31) — Complete math palette
+
+### Added
+- Math palette: scrolling category chip row plus a scrolling button strip per category, and one toggle for expanded grid mode to browse a whole category. Palette buttons show standard printed notation (drawn fraction, root, integral, matrix) through `MathEngine.draw`, never raw LaTeX commands. The last category is remembered in memory only. Palette touches stay on the palette and never reach the page; buttons are non-focusable so the keyboard stays up.
+- 208 verified palette entries across 16 categories: Numbers (K-2), Arithmetic (3-5), Fractions and ratio (6-8), Geometry, Algebra, Functions, Calculus, Sets and logic, Greek (lower and upper), Arrows, Accents, Auto-sized delimiters, Over/under braces, `\overset`/`\underset`, Matrices and determinants, Probability and statistics.
+- Structural templates put the caret in the first empty slot (`cursorBack`); with a selection, the selection is wrapped into the first `{}` slot.
+- TEXT tool: while a TEXT edit session is open, a row of Unicode buttons (× ÷ − ± ≠ ≤ ≥ ≈ ½ ¼ ¾ ° % √ π) inserts at the caret. Visibility follows the open session's kind (`editingKind`), like the math palette.
+- No bitmap caches anywhere: previews are drawn lazily through `MathEngine.draw`, with a plain-label fallback on failure.
+
+### Changed
+- `MathHelperRow` and `MathRowController` replaced by `MathPaletteView` and `MathPaletteController`; `TextEditController.insertTemplate` delegates to `insertSnippet`.
+- Version bump: `versionCode` 25, `versionName` 1.11.0.
+
 ## 1.10.0 (2026-12-30) — Typed math formulas
 
 ### Added

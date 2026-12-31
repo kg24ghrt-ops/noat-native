@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.Log
 import android.view.Window
 import android.view.inputmethod.InputMethodManager
 import androidx.core.view.WindowCompat
@@ -133,6 +134,11 @@ class TextEditController(
         // far enough up that the box top (baseline - height) stays in view.
         ensureLineVisible(lineIndex, if (kind == ItemKind.MATH) draft.mathLayout?.height ?: 0f else 0f)
         inputView.setMaxChars(if (kind == ItemKind.MATH) MAX_MATH_CHARS else MAX_TEXT_CHARS)
+        // Structural backspace only applies to MATH sessions: delete an empty
+        // "{}" slot in one backspace when the caret is between the braces.
+        inputView.onStructuralBackspace = { t, c ->
+            if (kind == ItemKind.MATH) backspaceEmptySlot(t, c) else null
+        }
         pushDraft()
         onEditingChanged()
     }
@@ -174,6 +180,7 @@ class TextEditController(
         val text = inputView.text?.toString() ?: ""
         s.draft = laidOutItem(text, s.x, s.lineIndex, s.kind)
         pushDraft()
+        Log.d("NoatInput", "text len=${text.length} caret=${caretIndex} kind=${s.kind}")
     }
 
     /** The current caret offset (the input's selectionEnd). */
@@ -196,6 +203,7 @@ class TextEditController(
         inputView.removeTextChangedListener(watcher)
         inputView.setText("")
         selectionMuted = false
+        inputView.onStructuralBackspace = null
         hideIme()
         val action = textCommitAction(s.isNew, s.original?.text, text)
         // The draft is gone with the session: never leave it uncommitted and
@@ -250,13 +258,31 @@ class TextEditController(
      * No-op when no session is open.
      */
     fun insertTemplate(template: MathTemplate) {
+        insertSnippet(template.insertText, template.cursorBack)
+    }
+
+    /**
+     * Inserts [insertText] at the caret of the input proxy and leaves the
+     * caret [cursorBack] characters back from the end of the inserted text.
+     * With a selection ([selectionStart] != [selectionEnd]), the selection is
+     * wrapped into the first `{}` slot of [insertText] if one exists.
+     * The open session's draft is re-laid out by the text watcher. No-op when
+     * no session is open. Used by palette buttons (LaTeX snippets) and the
+     * TEXT Unicode row (Unicode characters).
+     */
+    fun insertSnippet(insertText: String, cursorBack: Int) {
         val s = session ?: return
         val editable = inputView.text
-        val sel = caretIndex.coerceIn(0, editable.length)
-        editable.replace(sel, sel, template.insertText)
-        val newPos = (sel + template.insertText.length - template.cursorBack)
-            .coerceIn(0, sel + template.insertText.length)
-        inputView.setSelection(newPos)
+        val res = insertSnippetPureWithRange(
+            editable.toString(),
+            caretIndex,
+            inputView.selectionStart,
+            inputView.selectionEnd,
+            insertText,
+            cursorBack
+        )
+        editable.replace(res.replaceStart, res.replaceEnd, res.insertedText)
+        inputView.setSelection(res.newPos)
     }
 
     /** Pushes the current draft state to the canvas and redraws it. */
@@ -289,7 +315,14 @@ class TextEditController(
         val item = TextItem(text, x, lineIndex, kind)
         when (kind) {
             ItemKind.TEXT -> item.layout = engine.computeLayout(text, x, lineIndex)
-            ItemKind.MATH -> item.mathLayout = mathEngine.layout(text) ?: fallbackMathLayout(text)
+            ItemKind.MATH -> {
+                try {
+                    item.mathLayout = mathEngine.layout(text) ?: fallbackMathLayout(text)
+                } catch (t: Throwable) {
+                    Log.d("NoatInput", "math layout failed for kind=MATH text='$text'", t)
+                    item.mathLayout = fallbackMathLayout(text)
+                }
+            }
         }
         return item
     }
@@ -301,5 +334,17 @@ class TextEditController(
      */
     private fun fallbackMathLayout(text: String): MathLayout =
         MathLayout(engine.paint.measureText(text), TEXT_SIZE_PT, BASELINE_LIFT_PT, isFallback = true)
+}
+
+/**
+ * Structural backspace for an empty LaTeX slot: when the caret is between "{" and "}"
+ * of an empty slot (char before is '{', char after is '}'), delete both braces in one
+ * step. Returns the new text and the new caret offset (left of where the braces were),
+ * or null when no empty slot is at the caret. Pure: no Android types.
+ */
+fun backspaceEmptySlot(text: String, caret: Int): Pair<String, Int>? {
+    if (caret <= 0 || caret >= text.length) return null
+    if (text[caret - 1] != '{' || text[caret] != '}') return null
+    return text.replaceRange(caret - 1, caret + 1, "") to (caret - 1)
 }
 

@@ -1,5 +1,4 @@
 package dev.paperlab.noatnative
-
 import android.app.Activity
 import android.content.Context
 import android.util.AttributeSet
@@ -58,11 +57,11 @@ class PageView @JvmOverloads constructor(
     private lateinit var editController: TextEditController
 
     /**
-     * Owns the math helper row (template buttons above the bottom padding,
-     * above the keyboard when open) and its visibility — exactly while an edit
-     * session of kind MATH is open.
+     * Owns the math palette (chips + button strip + grid toggle) and the
+     * TEXT Unicode row, plus their visibility — palette for MATH sessions,
+     * Unicode row for TEXT sessions, both hidden when no session is open.
      */
-    private lateinit var mathRowController: MathRowController
+    private lateinit var mathPaletteController: MathPaletteController
 
     /** Window-inset handling (system bars + IME), extracted to [PageInsets]. */
     private lateinit var pageInsets: PageInsets
@@ -121,7 +120,7 @@ class PageView @JvmOverloads constructor(
                 canvas.invalidate()
                 canvas.onHistoryChanged()
             },
-            onEditingChanged = { refreshMathRow() }
+            onEditingChanged = { refreshPalette() }
         )
         addView(editController.inputView)
 
@@ -154,7 +153,7 @@ class PageView @JvmOverloads constructor(
                 touchController.tool = tool
                 toolbar.setTool(tool)
                 refreshToolbar()
-                refreshMathRow()
+                refreshPalette()
             },
             onClear = {
                 commitTextEdit()
@@ -190,14 +189,23 @@ class PageView @JvmOverloads constructor(
         addView(toolbar)
         refreshToolbar()
 
-        // Math helper row: template buttons above the bottom padding (above
-        // the keyboard when open); row-started gestures stay on the row
+        // Math palette and TEXT Unicode row at the bottom content edge;
+        // palette- and row-started gestures stay on those children
         // (see onInterceptTouchEvent).
-        mathRowController = MathRowController(context) { template ->
-            editController.insertTemplate(template)
-        }
-        addView(mathRowController.row)
-        refreshMathRow()
+        mathPaletteController = MathPaletteController(
+            context,
+            mathEngine,
+            { entry -> editController.insertSnippet(entry.insertText, entry.cursorBack) },
+            { char -> editController.insertSnippet(char, 0) }
+        )
+        addView(mathPaletteController.palette)
+        addView(mathPaletteController.unicodeRow)
+        touchController = PageTouchController(transform, canvas, renderer, liveView, this, editController)
+        pageInsets = PageInsets(this, touchController, editController, mathPaletteController)
+        // Re-pan the edited line whenever the palette's height changes
+        // (category switch, grid toggle) or when it first appears.
+        mathPaletteController.palette.onHeightChanged = { pageInsets.setPaletteBottomAndReposition() }
+        refreshPalette()
         // The live stroke is drawn by liveView (dirty rect invalidates
         // liveView, not canvas); canvas draws finished strokes only.
         canvas.onLivePathChanged = {
@@ -217,14 +225,14 @@ class PageView @JvmOverloads constructor(
             scheduleAutosave()
         }
 
-        touchController = PageTouchController(transform, canvas, renderer, liveView, this, editController)
-        pageInsets = PageInsets(this, touchController, editController)
 
         // Warm up the math engine (library init + a trivial parse) on a
-        // background thread; when ready, lay out all loaded math items.
+        // background thread; when ready, lay out all loaded math items and
+        // (re)layout any palette buttons that were created before ready.
         mathEngine.warmUp(context) {
             renderer.layoutMathItems()
             canvas.invalidate()
+            mathPaletteController.palette.retryAllLayouts()
         }
 
         // Load exactly once, before the first draw. fitWidth is intentionally
@@ -260,7 +268,7 @@ class PageView @JvmOverloads constructor(
         if (action == MotionEvent.ACTION_DOWN) {
             val x = event.x
             val y = event.y
-            toolbarGesture = toolbar.hits(x, y) || mathRowController.row.hits(x, y)
+            toolbarGesture = toolbar.hits(x, y) || mathPaletteController.hits(x, y)
         }
         val intercept = !toolbarGesture
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -269,9 +277,12 @@ class PageView @JvmOverloads constructor(
         return intercept
     }
 
-    /** Shows the math helper row exactly while an open edit session is a MATH session. */
-    private fun refreshMathRow() {
-        mathRowController.refresh(editController.editingKind == ItemKind.MATH)
+    /** Shows the palette for MATH sessions, the Unicode row for TEXT sessions. */
+    private fun refreshPalette() {
+        mathPaletteController.refresh(editController.editingKind)
+        // The palette/row just appeared or changed height: re-pan the edited
+        // line so it stays fully above it.
+        pageInsets.setPaletteBottomAndReposition()
     }
 
     /** Delegates touch to the gesture state machine. */
