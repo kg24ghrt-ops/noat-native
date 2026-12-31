@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.11.1 (2026-12-31) — Math palette round 2 fixes
+
+### Fixed
+- Math palette column multiplication: the insert text now mirrors the preview
+  structure (two rows, then a rule, then the result) and decodes to exactly
+  `\begin{array}{r}{}\\\times{}\\\hline{}\end{array}`, with the caret placed
+  between the braces of the first `{}`. Added a pure LaTeX row/rule tokenizer
+  test asserting that the structural token sequence of every environment-based
+  insert text matches its preview, plus exact decoded insert-text assertions for
+  column addition, subtraction and multiplication.
+- Palette inset double count: `paletteBottomInset()` now returns the visible
+  palette's own height once laid out instead of `view.height - visible.top`,
+  which included the bottom padding and subtracted the keyboard height twice.
+  The bottom bound is computed by the pure `bottomScreenPx(viewportHeight,
+  margin, paletteHeight)` (1200 - 36 - 330 = 834 px), unit-tested, and the
+  reposition is skipped until the palette has been laid out.
+
 ## 1.11.0 (2026-12-31) — Complete math palette
 
 ### Added

@@ -31,16 +31,26 @@ class PageInsets(
     /** Height (px) of the visible math palette or TEXT Unicode row at the bottom edge. */
     private var paletteBottomInsetPx = 0
 
-    /** Height (px) of the visible math palette or TEXT Unicode row at the bottom edge. */
-    private fun paletteBottomInset(): Int {
-        val visible = if (paletteController.palette.visibility == View.VISIBLE) {
+    /** The visible palette or Unicode row, or null when neither is shown. */
+    private fun visiblePaletteOrRow(): View? {
+        return if (paletteController.palette.visibility == View.VISIBLE) {
             paletteController.palette
         } else if (paletteController.unicodeRow.visibility == View.VISIBLE) {
             paletteController.unicodeRow
         } else {
-            return 0
+            null
         }
-        return (view.height - visible.top).coerceAtLeast(0)
+    }
+
+    /**
+     * Height (px) of the visible palette/Unicode row itself: its own height once laid
+     * out, else 0. Unlike view.height - visible.top this excludes the bottom padding
+     * (IME or system bars), so the keyboard height is not subtracted twice when the
+     * keyboard-top bound is computed.
+     */
+    private fun paletteBottomInset(): Int {
+        val visible = visiblePaletteOrRow() ?: return 0
+        return if (visible.width > 0 && visible.height > 0) visible.height else 0
     }
 
     /** Handles one window-insets dispatch (called from the PageView insets listener). */
@@ -77,6 +87,10 @@ class PageInsets(
      */
     fun setPaletteBottomAndReposition() {
         paletteBottomInsetPx = paletteBottomInset()
+        // Do not reposition until the palette/Unicode row has been laid out: while
+        // its height is 0 the bottom bound would ignore it entirely, panning the
+        // line too low. onHeightChanged re-invokes this once the view has a size.
+        if (visiblePaletteOrRow()?.height == 0) return
         repositionEditedLine()
     }
 
@@ -103,7 +117,9 @@ class PageInsets(
         val topScreen = view.toolbarBottom + marginPx + extraTopPt * view.transform.scale
         // The edited line must end above the palette/Unicode row: subtract its
         // height from the bottom bound.
-        val bottomScreen = view.viewportHeight.toFloat() - marginPx - paletteBottomInsetPx
+        val bottomScreen = bottomScreenPx(
+            view.viewportHeight.toFloat(), marginPx, paletteBottomInsetPx.toFloat()
+        )
         val moved = view.transform.panYToBand(
             baselineY(lineIndex),
             topScreen,
@@ -122,3 +138,12 @@ class PageInsets(
 
 /** Margin (dp) kept around the edited line when panning it above the keyboard. */
 private const val EDIT_LINE_MARGIN_DP: Float = 12f
+
+/**
+ * The bottom bound (in screen px) at which the edited line must end so it stays
+ * fully above the keyboard and the palette/Unicode row:
+ * viewportHeight minus the line margin minus the palette height.
+ * Pure: no Android types, unit-testable on a plain JVM.
+ */
+fun bottomScreenPx(viewportHeight: Float, marginPx: Float, paletteHeightPx: Float): Float =
+    viewportHeight - marginPx - paletteHeightPx

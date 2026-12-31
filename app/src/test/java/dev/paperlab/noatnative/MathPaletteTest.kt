@@ -175,18 +175,82 @@ public class MathPaletteTest {
     }
 
     @Test
-    public fun columnTemplatesPutCaretInFirstSlot() {
-        val addition = MathPalette.entriesFor(MathPaletteCategory.ARITHMETIC)
-            .first { it.accessibilityLabel == "column addition" }
-        val (addResult, addCaret) = insertSnippetPure("", 0, 0, 0, addition.insertText, addition.cursorBack)
-        assertEquals('{', addResult[addCaret - 1])
-        assertEquals('}', addResult[addCaret])
+    public fun columnInsertMirrorsPreviewStructure() {
+        val arith = MathPalette.entriesFor(MathPaletteCategory.ARITHMETIC)
+        val addition = arith.first { it.accessibilityLabel == "column addition" }
+        val subtraction = arith.first { it.accessibilityLabel == "column subtraction" }
+        val multiplication = arith.first { it.accessibilityLabel == "column multiplication" }
 
-        val multiplication = MathPalette.entriesFor(MathPaletteCategory.ARITHMETIC)
-            .first { it.accessibilityLabel == "column multiplication" }
-        val (mulResult, mulCaret) = insertSnippetPure("", 0, 0, 0, multiplication.insertText, multiplication.cursorBack)
-        assertEquals('{', mulResult[mulCaret - 1])
-        assertEquals('}', mulResult[mulCaret])
+        // The decoded insertText must mirror the preview structure: two rows,
+        // then a rule, then the result.
+        assertEquals(
+            "\\begin{array}{r}{}\\\\+{}\\\\\\hline{}\\end{array}",
+            addition.insertText
+        )
+        assertEquals(
+            "\\begin{array}{r}{}\\\\-{}\\\\\\hline{}\\end{array}",
+            subtraction.insertText
+        )
+        assertEquals(
+            "\\begin{array}{r}{}\\\\\\times{}\\\\\\hline{}\\end{array}",
+            multiplication.insertText
+        )
+
+        // The caret lands between the braces of the first {}.
+        for (entry in listOf(addition, subtraction, multiplication)) {
+            val (result, caret) = insertSnippetPure("", 0, 0, 0, entry.insertText, entry.cursorBack)
+            assertEquals(
+                "caret not between the braces of the first {} in ${entry.accessibilityLabel}",
+                '{', result[caret - 1]
+            )
+            assertEquals(
+                "caret not between the braces of the first {} in ${entry.accessibilityLabel}",
+                '}', result[caret]
+            )
+        }
+
+        // For every entry whose preview uses a \begin{...\end{...} environment,
+        // the structural token sequence (row breaks, \hline rules, \begin /\end)
+        // of insertText mirrors previewLatex.
+        for (entry in MathPalette.all) {
+            if (!entry.previewLatex.contains("\\begin")) continue
+            assertEquals(
+                "structure of insertText does not mirror preview in " +
+                    "${entry.category.displayName} (${entry.accessibilityLabel})",
+                structureTokens(entry.previewLatex),
+                structureTokens(entry.insertText)
+            )
+        }
+    }
+
+    /**
+     * Tokenizes a decoded LaTeX string: a backslash followed by a backslash is
+     * one row-break token; a backslash followed by letters is one command token.
+     * Returns only the structural tokens (row breaks, \hline, \begin, \end) that
+     * describe the rows/rule layout — other commands such as \times or \frac
+     * describe content, not the layout.
+     */
+    private fun structureTokens(text: String): List<String> {
+        val tokens = mutableListOf<String>()
+        var i = 0
+        while (i < text.length) {
+            if (text[i] != '\\') { i++; continue }
+            if (i + 1 < text.length && text[i + 1] == '\\') {
+                tokens.add("\\\\"); i += 2; continue
+            }
+            var j = i + 1
+            while (j < text.length && Character.isLetter(text[j])) j++
+            if (j > i + 1) {
+                val cmd = text.substring(i, j)
+                if (cmd == "\\hline" || cmd == "\\begin" || cmd == "\\end") {
+                    tokens.add(cmd)
+                }
+                i = j
+            } else {
+                i++
+            }
+        }
+        return tokens
     }
 
     private fun countRowBreaks(text: String): Int {

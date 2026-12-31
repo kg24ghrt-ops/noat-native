@@ -53,12 +53,14 @@ object MathPaletteArithmetic {
             27,
             "column subtraction"
         ),
-        // Column multiplication.
+        // Column multiplication: preview shows a worked example, insert is a template
+        // with the numbers replaced by {} slots. The insert mirrors the preview
+        // structure: two rows then a rule then the result.
         MathPaletteEntry(
             MathPaletteCategory.ARITHMETIC,
             "\\begin{array}{r}12\\\\\\times 3\\\\\\hline36\\end{array}",
-            "\\begin{array}{r}{}\\times{}\\\\\\\\hline{}\\end{array}",
-            31,
+            "\\begin{array}{r}{}\\\\\\times{}\\\\\\hline{}\\end{array}",
+            32,
             "column multiplication"
         ),
         // Long division: \longdiv{divisor}{dividend}.
