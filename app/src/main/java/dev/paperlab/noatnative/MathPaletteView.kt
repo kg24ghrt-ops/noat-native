@@ -96,7 +96,8 @@ class MathPaletteView @JvmOverloads constructor(
     init {
         orientation = LinearLayout.VERTICAL
         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        setBackgroundResource(R.drawable.palette_button_bg)
+        // Surface-container panel with rounded top corners (theme-resolved).
+        setBackgroundResource(R.drawable.palette_panel_bg)
 
         // Row 1: category chips + grid/list toggle.
         for (cat in MathPaletteCategory.ordered) {

@@ -8,8 +8,8 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import androidx.core.content.ContextCompat
 import com.google.android.material.chip.Chip
+import com.google.android.material.color.MaterialColors
 
 /**
  * A row of assist-style chips shown while a TEXT (not MATH) edit session is
@@ -53,8 +53,9 @@ class TextUnicodeRow @JvmOverloads constructor(
     init {
         setHorizontalScrollBarEnabled(false)
         isFocusableInTouchMode = false
-        // Surface-container strip behind the chips.
-        setBackgroundResource(R.color.chrome_surface_container)
+        // Surface-container strip behind the chips; the drawable resolves
+        // ?attr/colorSurfaceContainer from the themed context.
+        setBackgroundResource(R.drawable.chrome_surface_container)
 
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -75,6 +76,11 @@ class TextUnicodeRow @JvmOverloads constructor(
         x >= left && x <= right && y >= top && y <= bottom
 
     private fun unicodeChip(char: String, label: String, onClick: (Chip) -> Unit): Chip {
+        // Theme attribute colorOnSurface, resolved from the themed context.
+        val textColor = MaterialColors.getColor(
+            this,
+            com.google.android.material.R.attr.colorOnSurface
+        )
         return Chip(context).apply {
             this.text = label
             setOnClickListener { onClick(this) }
@@ -82,7 +88,7 @@ class TextUnicodeRow @JvmOverloads constructor(
             // Not focusable: the hidden input keeps focus and the keyboard stays up.
             isFocusable = false
             isFocusableInTouchMode = false
-            setTextColor(ContextCompat.getColor(context, R.color.chrome_on_surface))
+            setTextColor(textColor)
         }
     }
 }

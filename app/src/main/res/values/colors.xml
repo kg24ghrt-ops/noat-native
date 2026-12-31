@@ -4,11 +4,6 @@
     <color name="paper_color">#F8F1E6</color>
     <color name="paper_surround">#D9D3C7</color>
 
-    <!-- Chrome colours resolved from the Material 3 theme (light + dark in values-night). -->
-    <color name="chrome_surface">?attr/colorSurface</color>
-    <color name="chrome_on_surface">?attr/colorOnSurface</color>
-    <color name="chrome_surface_container">?attr/colorSurfaceContainer</color>
-
     <!-- Measurement overlay (page overlay). -->
     <color name="metrics_text">#FF333333</color>
     <color name="metrics_bg">#A6FFFFFF</color>

@@ -83,7 +83,8 @@ class AppChrome @JvmOverloads constructor(
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, barHeight)
             // MaterialToolbar-style: surface background, no heavy shadow.
-            setBackgroundResource(R.color.chrome_surface)
+            // The drawable resolves ?attr/colorSurface from the themed context.
+            setBackgroundResource(R.drawable.chrome_surface)
             setPadding(iconPad, 0, iconPad, 0)
         }
 
@@ -114,8 +115,9 @@ class AppChrome @JvmOverloads constructor(
         // ---- tool row ------------------------------------------------------
         toolGroup = MaterialButtonToggleGroup(context).apply {
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, toolRowHeight)
-            // Single selection: exactly one tool is always on (Pen starts checked).
+            // Single selection, selection required: exactly one tool is always on.
             isSingleSelection = true
+            setSelectionRequired(true)
             addView(toolButton(R.id.chrome_tool_pen, R.string.toolbar_pen, R.drawable.ic_brush, Tool.PEN, true))
             addView(toolButton(R.id.chrome_tool_eraser, R.string.toolbar_eraser, R.drawable.ic_ink_eraser, Tool.ERASER, false))
             addView(toolButton(R.id.chrome_tool_text, R.string.toolbar_text, R.drawable.ic_text_fields, Tool.TEXT, false))
