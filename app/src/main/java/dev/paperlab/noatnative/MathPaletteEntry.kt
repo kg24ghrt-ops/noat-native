@@ -98,7 +98,11 @@ fun insertSnippetPure(
 
 /**
  * Result of [insertSnippetPureWithRange]: the new text, the new caret offset,
- * and the range of [text] that was replaced ([replaceStart]..[replaceEnd]).
+ * the range of [text] that was replaced ([replaceStart]..[replaceEnd]), and
+ * [insertedText] — the exact string to insert into that range (the
+ * selection-wrapped template or the plain insertText). Callers must apply
+ * `editable.replace(replaceStart, replaceEnd, insertedText)`, not `newText`,
+ * because `newText` is the whole buffer and would duplicate existing text.
  */
 data class SnippetResult(
     val newText: String,
@@ -106,7 +110,9 @@ data class SnippetResult(
     /** Start of the replaced range in the original text. */
     val replaceStart: Int,
     /** End (exclusive) of the replaced range in the original text. */
-    val replaceEnd: Int
+    val replaceEnd: Int,
+    /** The exact string to insert into [replaceStart]..[replaceEnd]. */
+    val insertedText: String
 )
 
 /**
@@ -128,19 +134,19 @@ fun insertSnippetPureWithRange(
     if (clampedStart != clampedEnd) {
         val selected = text.subSequence(clampedStart, clampedEnd).toString()
         val firstBrace = insertText.indexOf("{}")
-        val wrapped = if (firstBrace >= 0) {
+        val inserted = if (firstBrace >= 0) {
             insertText.replaceRange(firstBrace, firstBrace + 2, "{$selected}")
         } else {
             insertText
         }
-        val newText = text.replaceRange(clampedStart, clampedEnd, wrapped)
-        val newPos = (clampedStart + wrapped.length - cursorBack)
-            .coerceIn(0, clampedStart + wrapped.length)
-        return SnippetResult(newText, newPos, clampedStart, clampedEnd)
+        val newText = text.replaceRange(clampedStart, clampedEnd, inserted)
+        val newPos = (clampedStart + inserted.length - cursorBack)
+            .coerceIn(0, clampedStart + inserted.length)
+        return SnippetResult(newText, newPos, clampedStart, clampedEnd, inserted)
     }
 
     val newText = text.replaceRange(clampedCaret, clampedCaret, insertText)
     val newPos = (clampedCaret + insertText.length - cursorBack)
         .coerceIn(0, clampedCaret + insertText.length)
-    return SnippetResult(newText, newPos, clampedCaret, clampedCaret)
+    return SnippetResult(newText, newPos, clampedCaret, clampedCaret, insertText)
 }

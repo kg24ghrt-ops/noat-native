@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.11.2 (2026-12-31) — Math palette round 3 fixes
+
+### Fixed
+- Math palette snippet insertion on non-empty text: `TextEditController.insertSnippet` now applies
+  `SnippetResult.insertedText` (the exact string for the replaced range) instead of `newText` (the
+  whole buffer), so palette taps no longer duplicate existing text. Added pure tests verifying
+  `replace(replaceStart, replaceEnd, insertedText) == newText` for insert at end, middle, and with
+  a selection.
+- Delete / backspace key does nothing while editing a math formula: `TextInputView` now overrides
+  `onCreateInputConnection` to handle `KEYCODE_DEL` directly on the `Editable` (selection or char
+  before the caret, surrogate-pair safe), clamps `deleteSurroundingText`/`deleteSurroundingTextInCodePoints`
+  to real `Editable` bounds when the IME's text view is stale, and logs all input connection calls
+  under tag `NoatInput`. Structural backspace in math sessions deletes an empty `"{}"` slot in one
+  step (pure `backspaceEmptySlot` function, unit-tested). Input type gained
+  `TYPE_TEXT_FLAG_NO_SUGGESTIONS` and `TYPE_TEXT_VARIATION_VISIBLE_PASSWORD` to suppress
+  autocorrect/composing. `TextEditController.onDraftTextChanged` logs text/caret/kind, and
+  `mathEngine.layout` now catches `Throwable` and falls back to plain-source layout so a layout
+  error can never block editing.
+
 ## 1.11.1 (2026-12-31) — Math palette round 2 fixes
 
 ### Fixed
