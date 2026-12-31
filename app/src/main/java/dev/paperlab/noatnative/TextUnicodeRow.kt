@@ -6,15 +6,16 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import androidx.core.content.ContextCompat
+import com.google.android.material.chip.Chip
 
 /**
- * A row of Unicode buttons shown while a TEXT (not MATH) edit session is
- * open. Each button inserts its Unicode character at the caret of the hidden
- * input. Buttons are non-focusable so the keyboard stays up.
+ * A row of assist-style chips shown while a TEXT (not MATH) edit session is
+ * open. Each chip inserts its Unicode character at the caret of the hidden
+ * input. Chips sit on a surface-container strip and are non-focusable so the
+ * keyboard stays up.
  *
  * Characters: multiplication sign, division sign, minus, plus-minus,
  * not-equal, less-or-equal, greater-or-equal, approx, one half, one quarter,
@@ -28,12 +29,7 @@ class TextUnicodeRow @JvmOverloads constructor(
 ) : HorizontalScrollView(context, attrs, defStyleAttr) {
 
     private val density: Float = context.resources.getDisplayMetrics().density
-    private val h: Int = (40f * density + 0.5f).toInt()
-    private val hp: Int = (6f * density + 0.5f).toInt()
-    private val mw: Int = (34f * density + 0.5f).toInt()
-
-    private val textDisabled: Int = ContextCompat.getColor(context, R.color.button_text_disabled)
-    private val textEnabled: Int = ContextCompat.getColor(context, R.color.ink_dark)
+    private val hp: Int = (8f * density + 0.5f).toInt()
 
     /** (Unicode character, display label). */
     private val UNICODE_CHARS = listOf(
@@ -57,37 +53,36 @@ class TextUnicodeRow @JvmOverloads constructor(
     init {
         setHorizontalScrollBarEnabled(false)
         isFocusableInTouchMode = false
+        // Surface-container strip behind the chips.
+        setBackgroundResource(R.color.chrome_surface_container)
 
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.TOP
-            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, h)
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT)
+            setPadding(hp, 0, hp, 0)
         }
 
         for ((char, label) in UNICODE_CHARS) {
-            row.addView(unicodeButton(char, label) { onCharInsert(char) })
+            row.addView(unicodeChip(char, label) { onCharInsert(char) })
         }
 
         addView(row)
     }
 
-    private fun unicodeButton(char: String, label: String, onClick: (Button) -> Unit): Button {
-        return Button(context).apply {
+    /** True when (x, y) falls inside the Unicode row bounds. */
+    fun hits(x: Float, y: Float): Boolean =
+        x >= left && x <= right && y >= top && y <= bottom
+
+    private fun unicodeChip(char: String, label: String, onClick: (Chip) -> Unit): Chip {
+        return Chip(context).apply {
             this.text = label
-            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, h).apply {
-                gravity = Gravity.TOP
-            }
-            minHeight = h
-            this.minWidth = mw
-            setSingleLine(true)
-            setAllCaps(false)
-            setPadding(hp, 0, hp, 0)
-            setBackgroundResource(R.drawable.button_ripple)
-            setTextColor(textEnabled)
+            setOnClickListener { onClick(this) }
+            isCheckable = false
             // Not focusable: the hidden input keeps focus and the keyboard stays up.
             isFocusable = false
             isFocusableInTouchMode = false
-            setOnClickListener { onClick(this) }
+            setTextColor(ContextCompat.getColor(context, R.color.chrome_on_surface))
         }
     }
 }

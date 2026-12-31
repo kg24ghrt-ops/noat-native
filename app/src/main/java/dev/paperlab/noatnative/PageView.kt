@@ -6,22 +6,23 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import com.google.android.material.snackbar.Snackbar
 
 /**
  * Page view: fill-the-screen drawing surface with edge-to-edge window insets
- * ([PageInsets]), live + finished ink, pinch zoom/pan, the toolbar, and —
- * while a MATH edit session is open — the math helper row above the keyboard.
+ * ([PageInsets]), live + finished ink, pinch zoom/pan, and the Material 3
+ * chrome ([AppChrome]: a top bar plus a tool toggle row). While a MATH edit
+ * session is open, the math palette sits at the bottom content edge.
  * Coordinate space: page space (B5 sheet points); screen px only exist inside
  * [ViewTransform]; touch converts view -> page space after subtracting the
  * page padding. Children: [canvas], [liveView], a hidden text input,
- * [PageToolbar] on top, [mathRow] at the bottom content edge; toolbar- and
- * row-started gestures belong to those children, all others to
- * [PageTouchController]. The active tool lives here; edit sessions live in
- * [TextEditController].
+ * [AppChrome] on top, the math palette / TEXT Unicode row at the bottom
+ * content edge; chrome- and row-started gestures belong to those children,
+ * all others to [PageTouchController]. The active tool lives here; edit
+ * sessions live in [TextEditController].
  */
 class PageView @JvmOverloads constructor(
     context: Context,
@@ -78,8 +79,8 @@ class PageView @JvmOverloads constructor(
     /** Live (in-progress) stroke drawing surface. */
     private val liveView = LiveStrokeView(context)
 
-    /** Top toolbar (Undo, Redo, tool cycle, Clear, Copy, Save to gallery). */
-    private lateinit var toolbar: PageToolbar
+    /** Top chrome (Material 3 bar + tool toggle row). */
+    private lateinit var chrome: AppChrome
 
     /** Touch / gesture state machine. */
     private lateinit var touchController: PageTouchController
@@ -102,10 +103,7 @@ class PageView @JvmOverloads constructor(
         addView(canvas)
         addView(liveView)
 
-        toolbarBottom = resources.getDimension(R.dimen.toolbar_height).toInt()
-        canvas.toolbarBottom = toolbarBottom
-
-        // Hidden text input for edit sessions, under the toolbar so its
+        // Hidden text input for edit sessions, under the chrome so its
         // 1x1 px can never steal a touch from a button.
         editController = TextEditController(
             context,
@@ -124,7 +122,7 @@ class PageView @JvmOverloads constructor(
         )
         addView(editController.inputView)
 
-        toolbar = PageToolbar(
+        chrome = AppChrome(
             context,
             onUndo = {
                 commitTextEdit()
@@ -132,7 +130,7 @@ class PageView @JvmOverloads constructor(
                 if (!change.isEmpty) {
                     canvas.invalidateStrokes(change.strokes)
                     canvas.invalidateTexts(change.texts)
-                    refreshToolbar()
+                    refreshChrome()
                     scheduleAutosave()
                 }
             },
@@ -142,18 +140,34 @@ class PageView @JvmOverloads constructor(
                 if (!change.isEmpty) {
                     canvas.invalidateStrokes(change.strokes)
                     canvas.invalidateTexts(change.texts)
-                    refreshToolbar()
+                    refreshChrome()
                     scheduleAutosave()
                 }
             },
-            onModeToggle = {
-                // Changing tool commits any open text edit first.
+            onToolSelected = { selectedTool ->
+                // Changing tool commits any open edit first.
                 commitTextEdit()
-                tool = tool.next()
+                tool = selectedTool
                 touchController.tool = tool
-                toolbar.setTool(tool)
-                refreshToolbar()
+                chrome.setTool(tool)
+                refreshChrome()
                 refreshPalette()
+            },
+            onSaveGallery = {
+                commitTextEdit()
+                val bm = canvas.renderPageBitmap(EXPORT_DPI)
+                if (bm == null) {
+                    showGallerySnackbar(false)
+                } else if (!gallerySaver.save(bm) { showGallerySnackbar(it) }) {
+                    (context as Activity).requestPermissions(
+                        arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                        GALLERY_SAVE_REQUEST_CODE
+                    )
+                }
+            },
+            onCopyResults = {
+                commitTextEdit()
+                results.copy()
             },
             onClear = {
                 commitTextEdit()
@@ -162,32 +176,14 @@ class PageView @JvmOverloads constructor(
                 tracker.reset()
                 if (::frameMetricsWatcher.isInitialized) frameMetricsWatcher.resetUiThrottle()
                 canvas.setMetrics(FrameStats.EMPTY, 0L, 0)
-                refreshToolbar()
+                refreshChrome()
                 scheduleAutosave()
-            },
-            onCopy = {
-                commitTextEdit()
-                results.copy()
-            },
-            onCopyLongPress = {
-                canvas.showMetrics = !canvas.showMetrics
-                canvas.invalidate()
-            },
-            onSaveGallery = {
-                commitTextEdit()
-                val bm = canvas.renderPageBitmap(EXPORT_DPI)
-                if (bm == null) {
-                    toastGallery(false)
-                } else if (!gallerySaver.save(bm) { toastGallery(it) }) {
-                    (context as Activity).requestPermissions(
-                        arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                        GALLERY_SAVE_REQUEST_CODE
-                    )
-                }
             }
         )
-        addView(toolbar)
-        refreshToolbar()
+        addView(chrome)
+        toolbarBottom = chrome.toolbarBottom
+        canvas.toolbarBottom = toolbarBottom
+        refreshChrome()
 
         // Math palette and TEXT Unicode row at the bottom content edge;
         // palette- and row-started gestures stay on those children
@@ -219,9 +215,9 @@ class PageView @JvmOverloads constructor(
         }
 
         // History changes (undo/redo/stroke commit/erase complete) refresh the
-        // toolbar and schedule autosave. This is the single autosave trigger.
+        // chrome and schedule autosave. This is the single autosave trigger.
         canvas.onHistoryChanged = {
-            refreshToolbar()
+            refreshChrome()
             scheduleAutosave()
         }
 
@@ -268,7 +264,7 @@ class PageView @JvmOverloads constructor(
         if (action == MotionEvent.ACTION_DOWN) {
             val x = event.x
             val y = event.y
-            toolbarGesture = toolbar.hits(x, y) || mathPaletteController.hits(x, y)
+            toolbarGesture = chrome.hits(x, y) || mathPaletteController.hits(x, y)
         }
         val intercept = !toolbarGesture
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -348,15 +344,17 @@ class PageView @JvmOverloads constructor(
     internal val viewportHeight: Int
         get() = (height - paddingTop - paddingBottom).coerceAtLeast(0)
 
-    private fun refreshToolbar() {
-        toolbar.setCanUndo(renderer.canUndo)
-        toolbar.setCanRedo(renderer.canRedo)
-        toolbar.setTool(tool)
+    private fun refreshChrome() {
+        chrome.setCanUndo(renderer.canUndo)
+        chrome.setCanRedo(renderer.canRedo)
+        chrome.setTool(tool)
     }
 
-    private fun toastGallery(success: Boolean) {
+    /** Gallery result as a Snackbar (main thread only), shown at the bottom of
+     * the chrome so it sits above the palette/symbol row when visible. */
+    private fun showGallerySnackbar(success: Boolean) {
         val msg = context.getString(if (success) R.string.gallery_saved else R.string.gallery_save_failed)
-        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        Snackbar.make(chrome, msg, Snackbar.LENGTH_SHORT).show()
     }
 
     fun onGallerySavePermissionResult(granted: Boolean) {

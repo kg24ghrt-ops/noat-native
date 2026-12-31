@@ -56,7 +56,7 @@ class MathPaletteButton @JvmOverloads constructor(
 
     /** Paint for the fallback label. */
     private val labelPaint = Paint().apply {
-        color = ContextCompat.getColor(context, R.color.ink_dark)
+        color = ContextCompat.getColor(context, R.color.chrome_on_surface)
         textSize = 12f * density
         isAntiAlias = true
     }
@@ -64,6 +64,9 @@ class MathPaletteButton @JvmOverloads constructor(
     init {
         isFocusable = false
         isFocusableInTouchMode = false
+        // Rounded tonal background (colorSurfaceContainerHighest, 12dp radius)
+        // with a ripple foreground: themed, no hard-coded chrome colour.
+        setBackgroundResource(R.drawable.palette_button_bg)
         setMinimumWidth(minWidthPx)
         setMinimumHeight(minHeightPx)
     }

@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.12.0 (2026-12-31) — Material 3 UI
+
+### Added
+- Material 3 chrome across the app: a surface-coloured top toolbar (Undo, Redo, overflow with "Save to gallery", "Copy results", "Clear page") and a MaterialButtonToggleGroup tool selector (Pen, Eraser, Text, Math) in a second row, replacing the old cycle button. Toolbar and tool buttons have >= 48dp touch targets.
+- `Theme.Material3.DayNight.NoActionBar` for light and dark themes with a calm ink-blue fallback seed palette and warm neutral surfaces; `NoatApplication` opts into wallpaper-derived Material You colour on Android 12+ via `DynamicColors.applyToActivitiesIfAvailable`.
+- Material Symbols vector icons (undo, redo, brush, ink_eraser, text_fields, function, more_vert, download, delete_sweep, grid_view, view_agenda), tinted by theme.
+- `com.google.android.material:material:1.13.0` (Apache 2.0); added to docs/THIRD_PARTY.md.
+
+### Changed
+- Chrome colours, typography and shapes now come from theme attributes only (`colorSurface`, `colorOnSurface`, ...); hard-coded `R.color.ink_dark`, `button_text_disabled`, `button_ripple` usage removed, along with the now-unused colour and drawable resources.
+- Clear is confirmed with a `MaterialAlertDialog` since it is destructive.
+- Gallery result shown with a `Snackbar` instead of a `Toast`.
+- Math palette: category chips in a scrolling `ChipGroup` with a grid/list toggle icon at the right end of the same row (two rows, not three); preview buttons keep the custom `MathPaletteButton` view with a rounded tonal background and ripple.
+- TEXT symbol row: assist-style chips on a surface-container strip.
+- Chrome construction extracted from `PageView` into `AppChrome` (PageView stays under 400 lines); `toolbarBottom` is still the bottom of the whole top chrome, so fit/pan/insets code is unchanged.
+
+### Dependency
+- `com.google.android.material:material:1.13.0` (was 1.12.0). AGP, Gradle and Kotlin unchanged; minSdk 24.
+
+### Version bump
+- `versionCode` 26, `versionName` 1.12.0.
+
 ## 1.11.2 (2026-12-31) — Math palette round 3 fixes
 
 ### Fixed
