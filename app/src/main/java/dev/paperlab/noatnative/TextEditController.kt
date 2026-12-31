@@ -250,12 +250,30 @@ class TextEditController(
      * No-op when no session is open.
      */
     fun insertTemplate(template: MathTemplate) {
+        insertSnippet(template.insertText, template.cursorBack)
+    }
+
+    /**
+     * Inserts [insertText] at the caret of the input proxy and leaves the
+     * caret [cursorBack] characters back from the end of the inserted text.
+     * With a selection ([selectionStart] != [selectionEnd]), the selection is
+     * wrapped into the first `{}` slot of [insertText] if one exists.
+     * The open session's draft is re-laid out by the text watcher. No-op when
+     * no session is open. Used by palette buttons (LaTeX snippets) and the
+     * TEXT Unicode row (Unicode characters).
+     */
+    fun insertSnippet(insertText: String, cursorBack: Int) {
         val s = session ?: return
         val editable = inputView.text
-        val sel = caretIndex.coerceIn(0, editable.length)
-        editable.replace(sel, sel, template.insertText)
-        val newPos = (sel + template.insertText.length - template.cursorBack)
-            .coerceIn(0, sel + template.insertText.length)
+        val (newText, newPos) = insertSnippetPure(
+            editable.toString(),
+            caretIndex,
+            inputView.selectionStart,
+            inputView.selectionEnd,
+            insertText,
+            cursorBack
+        )
+        editable.replace(0, editable.length, newText)
         inputView.setSelection(newPos)
     }
 

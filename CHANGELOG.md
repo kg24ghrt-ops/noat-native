@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.11.0 (2026-12-31) — Complete math palette
+
+### Added
+- Math palette: scrolling category chip row plus a scrolling button strip per category, and one toggle for expanded grid mode to browse a whole category. Palette buttons show standard printed notation (drawn fraction, root, integral, matrix) through `MathEngine.draw`, never raw LaTeX commands. The last category is remembered in memory only. Palette touches stay on the palette and never reach the page; buttons are non-focusable so the keyboard stays up.
+- 208 verified palette entries across 16 categories: Numbers (K-2), Arithmetic (3-5), Fractions and ratio (6-8), Geometry, Algebra, Functions, Calculus, Sets and logic, Greek (lower and upper), Arrows, Accents, Auto-sized delimiters, Over/under braces, `\overset`/`\underset`, Matrices and determinants, Probability and statistics.
+- Structural templates put the caret in the first empty slot (`cursorBack`); with a selection, the selection is wrapped into the first `{}` slot.
+- TEXT tool: while a TEXT edit session is open, a row of Unicode buttons (× ÷ − ± ≠ ≤ ≥ ≈ ½ ¼ ¾ ° % √ π) inserts at the caret. Visibility follows the open session's kind (`editingKind`), like the math palette.
+- No bitmap caches anywhere: previews are drawn lazily through `MathEngine.draw`, with a plain-label fallback on failure.
+
+### Changed
+- `MathHelperRow` and `MathRowController` replaced by `MathPaletteView` and `MathPaletteController`; `TextEditController.insertTemplate` delegates to `insertSnippet`.
+- Version bump: `versionCode` 25, `versionName` 1.11.0.
+
 ## 1.10.0 (2026-12-30) — Typed math formulas
 
 ### Added
