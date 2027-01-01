@@ -161,7 +161,8 @@ class PageTouchController(
         } else {
             renderer.beginStroke(PointF(page.x, page.y), event.eventTime)
             // Feed the live surface: first point with its F1 speed-width byte.
-            val firstByte = (renderer as CanvasStrokeRenderer).capturedPointsInRange(0, 1)[0].widthByte
+            val firstByte = (renderer as? CanvasStrokeRenderer)?.capturedPointsInRange(0, 1)?.firstOrNull()?.widthByte
+                ?: SpeedWidth.BASE_BYTE
             liveController.beginStroke(page.x, page.y, firstByte)
             livePointCount = 1
             canvas.onLivePathChanged()
@@ -241,6 +242,9 @@ class PageTouchController(
                 renderer.addPoint(PointF(page.x, page.y), event.eventTime)
                 liveController.recordPoint(event.eventTime, page.x, page.y)
                 livePointCount++
+                // Feed the live surface the final up-point before committing so
+                // the stroke tail doesn't stop one segment short under the finger.
+                liveController.appendPoints(livePointCount - 1, livePointCount)
                 renderer.commitStroke(event.eventTime)
                 liveController.commitStroke()
                 livePointCount = 0

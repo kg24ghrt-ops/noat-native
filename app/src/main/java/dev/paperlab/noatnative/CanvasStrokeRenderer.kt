@@ -180,7 +180,6 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
     /** Text items hit by the current eraser drag, awaiting [completeErase]. */
     private val pendingEraseTexts = mutableListOf<TextItem>()
 
-
     override val canUndo: Boolean
         get() = store.canUndo
 
@@ -205,8 +204,7 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         store.markSavedIfRevision(capturedRevision)
     }
 
-    override val textItems: List<TextItem>
-        get() = store.texts
+    override val textItems: List<TextItem>        get() = store.texts
 
     override fun addText(item: TextItem) {
         // The layout was computed once by the caller (commit); retained as-is.
@@ -316,7 +314,6 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
     }
 
     override val inProgressPath: Path        get() = livePath
-
     override val lastInputDelayMs: Long
         get() = inputDelayMs
 
@@ -329,7 +326,6 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
 
     override val pointCountRaw: Int
         get() = pointCountRawTotal
-
     override val pointCountKept: Int
         get() = pointCountKeptTotal
 

@@ -20,11 +20,13 @@ class LiveStrokeController(
     private val renderer: CanvasStrokeRenderer,
     private val liveView: LiveStrokeView,
     private val transformProvider: TransformProvider,
-    /** Optional factory for the front-buffered surface (wired at integration). */
-    private val frontBufferSurfaceFactory: ((Context) -> LiveStrokeSurface)? = null
+    /** Optional factory for the front-buffered surface (wired at integration). Settable after construction. */
+    var frontBufferSurfaceFactory: ((Context) -> LiveStrokeSurface)? = null
 ) {
     private val sdkInt = android.os.Build.VERSION.SDK_INT
     private var frontBufferFailed = false
+    /** Captured live points handed to the surface this stroke, for replay on failure fallback. */
+    private var livePointCount = 0
     /** The current live surface (may be replaced by legacy after a failure). */
     var surface: LiveStrokeSurface
 
@@ -39,8 +41,7 @@ class LiveStrokeController(
         surface.onFailure = { throwable -> switchToLegacy(context) }
         prediction = PredictionController(
             MotionEventPredictionEngine(liveView, transformProvider),
-            surface,
-            transformProvider
+            surface
         )
     }
 
@@ -64,12 +65,14 @@ class LiveStrokeController(
         surface.begin(pointX, pointY, widthByte)
         prediction.beginStroke()
         active = true
+        livePointCount = 1
         startFrameLoop()
     }
 
     /** Feeds newly captured points to the surface. */
     fun appendPoints(fromIndex: Int, toIndex: Int) {
         surface.append(fromIndex, toIndex)
+        livePointCount = toIndex.coerceAtLeast(livePointCount)
     }
 
     /** Records a point for prediction (page-space x, y + event timestamp ms). */
@@ -82,6 +85,7 @@ class LiveStrokeController(
         surface.commit()
         prediction.endStroke()
         active = false
+        livePointCount = 0
         stopFrameLoop()
     }
 
@@ -90,6 +94,7 @@ class LiveStrokeController(
         surface.cancel()
         prediction.endStroke()
         active = false
+        livePointCount = 0
         stopFrameLoop()
     }
 
@@ -116,17 +121,20 @@ class LiveStrokeController(
         }
     }
 
-    /** Switches the surface to legacy after a failure; in-progress points must be replayed. */
+    /** Switches the surface to legacy after a failure; in-progress points are replayed so the stroke is not lost. */
     fun switchToLegacy(context: Context) {
         stopFrameLoop()
+        // Release the old prediction engine (drops any held MotionEventPredictor state).
+        prediction.endStroke()
         surface.release()
         frontBufferFailed = true
         surface = createSurface(sdkInt, true, context)
         prediction = PredictionController(
             MotionEventPredictionEngine(liveView, transformProvider),
-            surface,
-            transformProvider
+            surface
         )
+        // Replay the in-progress stroke onto the new surface so nothing is lost.
+        replayTo(surface, livePointCount)
         active = true
         startFrameLoop()
         surface.onFailure = null // legacy surface won't fail again

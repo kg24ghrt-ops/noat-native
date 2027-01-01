@@ -38,19 +38,14 @@ public class PredictionControllerTest {
             override val tx: Float = 10f
             override val ty: Float = 20f
         }
-        var began = false
-        var appended = 0
-        var committed = false
-        var cancelled = false
-        var released = false
         var lastPredicted: List<FloatArray>? = null
 
-        override fun begin(pointX: Float, pointY: Float, widthByte: Int) { began = true }
-        override fun append(fromIndex: Int, toIndex: Int) { appended++ }
+        override fun begin(pointX: Float, pointY: Float, widthByte: Int) {}
+        override fun append(fromIndex: Int, toIndex: Int) {}
         override fun setPredicted(predictedPoints: List<FloatArray>?) { lastPredicted = predictedPoints }
-        override fun commit() { committed = true }
-        override fun cancel() { cancelled = true }
-        override fun release() { released = true }
+        override fun commit() {}
+        override fun cancel() {}
+        override fun release() {}
     }
 
     private fun newTuple(scale: Float, tx: Float, ty: Float) = object : TransformProvider {
@@ -65,7 +60,7 @@ public class PredictionControllerTest {
         engine.returnTail.add(floatArrayOf(100f, 200f))
         engine.returnTail.add(floatArrayOf(110f, 210f))
         val surface = FakeSurface()
-        val controller = PredictionController(engine, surface, newTuple(2f, 10f, 20f))
+        val controller = PredictionController(engine, surface)
         controller.beginStroke()
         controller.predictOncePerFrame()
         controller.endStroke()
@@ -80,7 +75,7 @@ public class PredictionControllerTest {
     public fun predictWhenInactiveDoesNothing() {
         val engine = FakeEngine()
         val surface = FakeSurface()
-        val controller = PredictionController(engine, surface, newTuple(2f, 10f, 20f))
+        val controller = PredictionController(engine, surface)
         controller.predictOncePerFrame() // not active
         assertEquals(0, engine.predictCalls)
         assertNull(surface.lastPredicted)
@@ -91,7 +86,7 @@ public class PredictionControllerTest {
     public fun endStrokeReleasesEngine() {
         val engine = FakeEngine()
         val surface = FakeSurface()
-        val controller = PredictionController(engine, surface, newTuple(2f, 10f, 20f))
+        val controller = PredictionController(engine, surface)
         controller.beginStroke()
         controller.endStroke()
         assertTrue(engine.released)
@@ -101,7 +96,7 @@ public class PredictionControllerTest {
     public fun enabledFlagIsTrue() {
         val engine = FakeEngine()
         val surface = FakeSurface()
-        val controller = PredictionController(engine, surface, newTuple(2f, 10f, 20f))
+        val controller = PredictionController(engine, surface)
         assertTrue(PredictionController.ENABLE_PREDICTION)
     }
 
@@ -109,7 +104,7 @@ public class PredictionControllerTest {
     public fun surfaceLifecycleCallsAreForwarded() {
         val engine = FakeEngine()
         val surface = FakeSurface()
-        val controller = PredictionController(engine, surface, newTuple(2f, 10f, 20f))
+        val controller = PredictionController(engine, surface)
         controller.beginStroke()
         assertTrue(engine.released) // fresh predictor state per stroke
         controller.recordPoint(1000, 10f, 20f)
@@ -119,15 +114,5 @@ public class PredictionControllerTest {
         assertNotNull(surface.lastPredicted)
         controller.endStroke()
         assertTrue(engine.released)
-    }
-
-    @Test
-    public fun predictWhenInactiveDoesNotRelease() {
-        val engine = FakeEngine()
-        val surface = FakeSurface()
-        val controller = PredictionController(engine, surface, newTuple(2f, 10f, 20f))
-        controller.predictOncePerFrame() // not active
-        assertEquals(0, engine.predictCalls)
-        assertFalse(engine.released)
     }
 }

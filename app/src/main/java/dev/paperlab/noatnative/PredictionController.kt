@@ -21,8 +21,7 @@ import androidx.input.motionprediction.MotionEventPredictor
  */
 class PredictionController(
     private val engine: PredictionEngine,
-    private val surface: LiveStrokeSurface,
-    private val transformProvider: TransformProvider
+    private val surface: LiveStrokeSurface
 ) {
     private var active = false
 

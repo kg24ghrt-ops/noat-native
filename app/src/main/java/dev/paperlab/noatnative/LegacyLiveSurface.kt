@@ -21,10 +21,7 @@ class LegacyLiveSurface(
 
     override var onFailure: ((Throwable) -> Unit)? = null
 
-    /** Max stroke width (1.4x base) used to outset the invalidation rect. */
-    private val maxWidthPt = SpeedWidth.MAX * PEN_WIDTH_PT
-
-    /** Dirty rect of live points accumulated since the last invalidation (page units). */
+    /** Dirty rect of live points accumulated since the last invalidation (page units, no padding). */
     private val dirtyBounds = RectF()
 
     override fun begin(pointX: Float, pointY: Float, widthByte: Int) {
@@ -40,9 +37,10 @@ class LegacyLiveSurface(
             }
             val t = transformProvider
             liveView.invalidatePageRect(
-                dirtyBounds.left - maxWidthPt, dirtyBounds.top - maxWidthPt,
-                dirtyBounds.right + maxWidthPt, dirtyBounds.bottom + maxWidthPt
+                dirtyBounds.left, dirtyBounds.top,
+                dirtyBounds.right, dirtyBounds.bottom
             )
+            dirtyBounds.setEmpty() // reset so the next append invalidates only new points
         } catch (e: Throwable) {
             onFailure?.invoke(e)
         }
@@ -69,12 +67,12 @@ class LegacyLiveSurface(
 
     private fun expandDirty(x: Float, y: Float) {
         if (dirtyBounds.isEmpty) {
-            dirtyBounds.set(x - maxWidthPt, y - maxWidthPt, x + maxWidthPt, y + maxWidthPt)
+            dirtyBounds.set(x, y, x, y)
         } else {
-            dirtyBounds.left = kotlin.math.min(dirtyBounds.left, x - maxWidthPt)
-            dirtyBounds.top = kotlin.math.min(dirtyBounds.top, y - maxWidthPt)
-            dirtyBounds.right = kotlin.math.max(dirtyBounds.right, x + maxWidthPt)
-            dirtyBounds.bottom = kotlin.math.max(dirtyBounds.bottom, y + maxWidthPt)
+            dirtyBounds.left = kotlin.math.min(dirtyBounds.left, x)
+            dirtyBounds.top = kotlin.math.min(dirtyBounds.top, y)
+            dirtyBounds.right = kotlin.math.max(dirtyBounds.right, x)
+            dirtyBounds.bottom = kotlin.math.max(dirtyBounds.bottom, y)
         }
     }
 }
