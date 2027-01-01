@@ -29,6 +29,7 @@ class PageTouchController(
     private val canvas: InkCanvasView,
     private val renderer: StrokeRenderer,
     private val liveView: LiveStrokeView,
+    private val liveController: LiveStrokeController,
     private val host: PageView,
     private val textTool: TextEditController,
 ) {
@@ -40,6 +41,9 @@ class PageTouchController(
 
     /** True when the current single-finger gesture began on the sheet (stroke or erase started). */
     private var active = false
+
+    /** Number of captured live points already handed to [liveSurface] this stroke. */
+    private var livePointCount = 0
 
     /** The active tool; set by PageView when the toolbar cycles it. */
     var tool: Tool = Tool.PEN
@@ -90,6 +94,8 @@ class PageTouchController(
                     cancelCurrent()
                     active = false
                     state = State.MULTI
+                    liveController.cancelStroke()
+                    livePointCount = 0
                 }
                 // Re-baseline so the first two-finger move does not jump.
                 prevFocal = baseline(event)
@@ -154,6 +160,10 @@ class PageTouchController(
             canvas.previousEraserPoint = PointF(page.x, page.y)
         } else {
             renderer.beginStroke(PointF(page.x, page.y), event.eventTime)
+            // Feed the live surface: first point with its F1 speed-width byte.
+            val firstByte = (renderer as CanvasStrokeRenderer).capturedPointsInRange(0, 1)[0].widthByte
+            liveController.beginStroke(page.x, page.y, firstByte)
+            livePointCount = 1
             canvas.onLivePathChanged()
         }
     }
@@ -189,12 +199,19 @@ class PageTouchController(
                 canvas.previousEraserPoint = PointF(cp.x, cp.y)
             }
             Tool.PEN -> {
+                val start = livePointCount
                 for (i in 0 until event.historySize) {
                     val hp = pageOfHistorical(event, i)
                     renderer.addPoint(PointF(hp.x, hp.y), event.getHistoricalEventTime(i))
+                    liveController.recordPoint(event.getHistoricalEventTime(i), hp.x, hp.y)
+                    livePointCount++
                 }
                 val cp = pageOf(event, 0)
                 renderer.addPoint(PointF(cp.x, cp.y), event.eventTime)
+                liveController.recordPoint(event.eventTime, cp.x, cp.y)
+                livePointCount++
+                // Feed the live surface only the newly captured segments.
+                liveController.appendPoints(start, livePointCount)
                 canvas.onLivePathChanged()
             }
         }
@@ -222,7 +239,11 @@ class PageTouchController(
                 // points are clipped on draw. Never leave an in-progress stroke
                 // uncommitted and uncancelled.
                 renderer.addPoint(PointF(page.x, page.y), event.eventTime)
+                liveController.recordPoint(event.eventTime, page.x, page.y)
+                livePointCount++
                 renderer.commitStroke(event.eventTime)
+                liveController.commitStroke()
+                livePointCount = 0
                 canvas.onLivePathChanged()
                 canvas.onHistoryChanged()
                 canvas.invalidate()
@@ -264,6 +285,8 @@ class PageTouchController(
             Tool.PEN -> renderer.cancelStroke()
             Tool.TEXT, Tool.MATH -> {} // nothing is in progress in the TEXT / MATH tool
         }
+        liveController.cancelStroke()
+        livePointCount = 0
         liveView.clearLiveStroke()
         canvas.invalidate()
     }

@@ -320,6 +320,13 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
     override val lastInputDelayMs: Long
         get() = inputDelayMs
 
+    /** Captured live points with width bytes (page units), for the live surface to append. */
+    fun capturedPointsInRange(fromIndex: Int, toIndex: Int): List<LivePoint> {
+        return (fromIndex until toIndex).map { i ->
+            LivePoint(livePoints[i].x, livePoints[i].y, liveWidths[i])
+        }
+    }
+
     override val pointCountRaw: Int
         get() = pointCountRawTotal
 

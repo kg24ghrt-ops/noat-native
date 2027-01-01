@@ -30,29 +30,24 @@ class PageView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
-    /** The math engine: the only class that touches the math library. */
     private val mathEngine = MathEngine()
-
     /** The stroke renderer (canvas-backed, retained geometry, no bitmap baking). */
     private val renderer: CanvasStrokeRenderer = CanvasStrokeRenderer(mathEngine)
-
     /** Frame-time measurement tracker. */
     private val tracker = FrameStatsTracker()
-
     /** "Copy results" clipboard builder. */
     private val results = ResultsCopier(context, tracker, renderer)
-
     /** Off-thread page save + debounced autosave (snapshot on main, encode/write off-thread). */
     private val saver = PageSaver(context, renderer, results)
-
     /** Pure page <-> screen transform. Owned here, applied to both child views; used by [PageInsets]. */
     internal val transform = ViewTransform()
-
     /** Gallery save helper (off-thread PNG encode + MediaStore write). */
     private val gallerySaver = GallerySaver.create(context)
-
     /** The active tool (Pen / Eraser / Text / Math); the toolbar button cycles it. */
     private var tool = Tool.PEN
+
+    /** Optional factory for the front-buffered live surface (wired at integration with FrontBufferedLiveSurface). */
+    var frontBufferSurfaceFactory: ((Context) -> LiveStrokeSurface)? = null
 
     /** Open text/math edit session (draft + hidden input + idempotent commit). */
     private lateinit var editController: TextEditController
@@ -92,6 +87,9 @@ class PageView @JvmOverloads constructor(
     companion object {
         const val GALLERY_SAVE_REQUEST_CODE: Int = 1001
     }
+
+    /** Owns the live-stroke surface and prediction controller. */
+    private val liveController = LiveStrokeController(context, renderer, liveView, transform, frontBufferSurfaceFactory)
 
     init {
         setBackgroundColor(ContextCompat.getColor(context, R.color.paper_color))
@@ -157,8 +155,8 @@ class PageView @JvmOverloads constructor(
                 commitTextEdit()
                 val bm = canvas.renderPageBitmap(EXPORT_DPI)
                 if (bm == null) {
-                    showGallerySnackbar(false)
-                } else if (!gallerySaver.save(bm) { showGallerySnackbar(it) }) {
+                    showGallerySnackbar(false, chrome)
+                } else if (!gallerySaver.save(bm) { showGallerySnackbar(it, chrome) }) {
                     (context as Activity).requestPermissions(
                         arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
                         GALLERY_SAVE_REQUEST_CODE
@@ -196,7 +194,7 @@ class PageView @JvmOverloads constructor(
         )
         addView(mathPaletteController.palette)
         addView(mathPaletteController.unicodeRow)
-        touchController = PageTouchController(transform, canvas, renderer, liveView, this, editController)
+        touchController = PageTouchController(transform, canvas, renderer, liveView, liveController, this, editController)
         pageInsets = PageInsets(this, touchController, editController, mathPaletteController)
         // Re-pan the edited line whenever the palette's height changes
         // (category switch, grid toggle) or when it first appears.
@@ -296,6 +294,11 @@ class PageView @JvmOverloads constructor(
         refitOrClamp()
     }
 
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        liveController.release()
+    }
+
     /**
      * Re-fits or clamps the sheet to the current viewport: fitWidth on the first
      * non-empty viewport, then re-fit if the user has not transformed (adapts to
@@ -350,16 +353,12 @@ class PageView @JvmOverloads constructor(
         chrome.setTool(tool)
     }
 
-    /** Gallery result as a Snackbar (main thread only), shown at the bottom of
-     * the chrome so it sits above the palette/symbol row when visible. */
-    private fun showGallerySnackbar(success: Boolean) {
-        val msg = context.getString(if (success) R.string.gallery_saved else R.string.gallery_save_failed)
-        Snackbar.make(chrome, msg, Snackbar.LENGTH_SHORT).show()
-    }
+    /** Gallery result as a Snackbar (main thread only). */
+    fun showGallerySnackbar(success: Boolean, chrome: View) =
+        dev.paperlab.noatnative.showGallerySnackbar(context, chrome, success)
 
-    fun onGallerySavePermissionResult(granted: Boolean) {
-        gallerySaver.onStoragePermissionResult(granted)
-    }
+    fun onGallerySavePermissionResult(granted: Boolean) =
+        dev.paperlab.noatnative.onGallerySavePermissionResult(gallerySaver, granted)
 
     /**
      * Loads the saved page exactly once (before the first draw). Does not apply
