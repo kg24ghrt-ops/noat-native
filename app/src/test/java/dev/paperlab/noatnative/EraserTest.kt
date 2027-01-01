@@ -114,4 +114,29 @@ public class EraserTest {
         val points = Eraser.intermediatePoints(0f, 0f, 0f, 30f, 10f)
         assertEquals(listOf(0f to 10f, 0f to 20f), points)
     }
+
+    // --- eraser tolerance with stored per-point half width ---
+
+    @Test
+    public fun eraserToleranceUsesMaxHalfWidth() {
+        // A stroke whose vertex is 14px from the touch: base radius 12 misses,
+        // but the effective radius max(12, maxHalfWidth=14) hits.
+        val points = listOf(Pt(0f, 0f))
+        val bounds = Eraser.Bounds(-14f, -14f, 14f, 14f)
+        val maxHalfWidth = 14f
+        val effRadius = kotlin.math.max(radius, maxHalfWidth)
+        assertFalse(Eraser.touches<Pt>(points, { it.x }, { it.y }, bounds, 14f, 0f, radius))
+        assertTrue(Eraser.touches<Pt>(points, { it.x }, { it.y }, bounds, 14f, 0f, effRadius))
+    }
+
+    @Test
+    public fun eraserToleranceUsesLargerOfRadiusAndHalfWidth() {
+        // Touch far from the vertex (distance 20) but inside bounds: radius 12
+        // alone misses; effRadius = max(12, maxHalfWidth=5) = 12 still misses.
+        val points = listOf(Pt(20f, 0f))
+        val bounds = Eraser.Bounds(-25f, -25f, 25f, 25f)
+        val maxHalfWidth = 5f
+        val effRadius = kotlin.math.max(radius, maxHalfWidth) // 12
+        assertFalse(Eraser.touches<Pt>(points, { it.x }, { it.y }, bounds, 20f, 20f, effRadius))
+    }
 }

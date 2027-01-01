@@ -1,6 +1,40 @@
 # Changelog
 
-## 1.12.0 (2026-12-31) — Material 3 UI
+## 1.13.0 (2026-12-31) — Smooth speed-width ink
+
+### Added
+- Speed-width ink: each captured point gets a per-point width byte (0..255) computed from finger
+  speed (page units per second from event timestamps). Slow movement draws wider, fast movement
+  thinner, within [0.6x, 1.4x] of the base 1 pt pen width. The width multiplier is exponentially
+  smoothed and per-point change is limited so it never jitters; byte 128 = base width, 0 = min,
+  255 = max. The simplifier (Ramer–Douglas–Peucker) keeps each width byte with its kept point.
+- `StrokeOutline` (pure Kotlin, no Android types): from kept points and width bytes builds the
+  outline — smoothed normals offset left/right by half width, sides joined through quadratic
+  Bézier midpoints whose control point is the kept point, round caps, and a filled round dot for
+  single-point/zero-length strokes.
+- Finished strokes are now one retained `android.graphics.Path` per chunk, built once and drawn
+  FILL with antialiasing (no bitmap baking). Chunk bounds are inflated by the chunk's maximum
+  half width; existing chunking and `getClipBounds` culling are unchanged.
+- Live stroke uses the same speed-width smoothing so the stroke does not change shape when it
+  finishes; only the newest segments are rebuilt per event (no O(n^2)).
+- Eraser tolerance uses the stored per-point half width (maximum) on top of the eraser radius.
+- File format v5: per-point width byte added to each stroke (`9 × pointCount` bytes per stroke:
+  `x f32, y f32, widthByte u8`). Readers accept versions 2-5; older strokes decode with the
+  constant mid-range width byte 128 (base width) and render like before. `docs/FORMAT.md`
+  updated. Load-once, async save and dirty marking are unchanged.
+
+### Changed
+- `CanvasStrokeRenderer.drawFinished` draws outlines FILL instead of stroking a fixed-width path;
+  `finishedPaint` is now `Paint.Style.FILL`.
+- `CanvasStrokeRenderer.addPoint` takes the event timestamp; `PageTouchController` passes it
+  through for every captured point (including historical points and the final up point).
+- `FinishedStrokeGeometry` gains `widthBytes` (per-point speed-width bytes) and `maxHalfWidth`
+  (used by the eraser tolerance and invalidation expansion).
+- `invalidateStrokeBounds` expands by each stroke's `maxHalfWidth * 2` instead of `width`.
+- `LiveStrokeView` draws the live outline FILL instead of STROKE.
+
+### Version bump
+- `versionCode` 27, `versionName` 1.13.0.
 
 ### Added
 - Material 3 chrome across the app: a surface-coloured top toolbar (Undo, Redo, overflow with "Save to gallery", "Copy results", "Clear page") and a MaterialButtonToggleGroup tool selector (Pen, Eraser, Text, Math) in a second row, replacing the old cycle button. Toolbar and tool buttons have >= 48dp touch targets.

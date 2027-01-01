@@ -191,10 +191,10 @@ class PageTouchController(
             Tool.PEN -> {
                 for (i in 0 until event.historySize) {
                     val hp = pageOfHistorical(event, i)
-                    renderer.addPoint(PointF(hp.x, hp.y))
+                    renderer.addPoint(PointF(hp.x, hp.y), event.getHistoricalEventTime(i))
                 }
                 val cp = pageOf(event, 0)
-                renderer.addPoint(PointF(cp.x, cp.y))
+                renderer.addPoint(PointF(cp.x, cp.y), event.eventTime)
                 canvas.onLivePathChanged()
             }
         }
@@ -221,7 +221,7 @@ class PageTouchController(
                 // Always commit even if the finger lifted off the sheet; off-sheet
                 // points are clipped on draw. Never leave an in-progress stroke
                 // uncommitted and uncancelled.
-                renderer.addPoint(PointF(page.x, page.y))
+                renderer.addPoint(PointF(page.x, page.y), event.eventTime)
                 renderer.commitStroke(event.eventTime)
                 canvas.onLivePathChanged()
                 canvas.onHistoryChanged()

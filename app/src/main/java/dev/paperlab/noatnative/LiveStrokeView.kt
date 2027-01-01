@@ -41,7 +41,11 @@ class LiveStrokeView @JvmOverloads constructor(
     /** Pen width in page units; used to outset the live-stroke invalidation rect. */
     var penWidthPageUnits: Float = PEN_WIDTH_PT
 
-    private val paint = penPaint()
+    private val paint = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.FILL
+        color = penColor
+    }
 
     private var livePath: Path = Path()
 

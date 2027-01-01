@@ -16,13 +16,16 @@ import kotlin.math.min
  * Finished strokes live in [StrokeStore] as retained geometry built once at
  * commit time from the Ramer–Douglas–Peucker simplified point list
  * ([Simplify], tolerance [SIMPLIFY_TOLERANCE_PT] page units; first and last
- * points kept), via [StrokeBuilder] (paths, bounds, [DrawChunk]s of max
- * extent [CHUNK_MAX_EXTENT_PT] page units for per-chunk culling). Typed text
- * and math live in the same store; their drawing is delegated to
- * [CanvasTextDrawer]. [drawFinished] draws each chunk whose bounds intersect
- * the canvas clip (using [Canvas.getClipBounds], which works on all API
- * levels), skipping the rest. The live stroke is built incrementally in
- * [livePath] with no per-event list copies.
+ * points kept), via [StrokeBuilder] (outline paths, bounds, [DrawChunk]s of
+ * max extent [CHUNK_MAX_EXTENT_PT] page units for per-chunk culling). Each
+ * stroke is drawn as a variable-width outline (one retained [Path] per chunk,
+ * FILL + antialiasing) whose bounds are inflated by the chunk's maximum half
+ * width. Typed text and math live in the same store; their drawing is
+ * delegated to [CanvasTextDrawer]. [drawFinished] draws each chunk whose
+ * bounds intersect the canvas clip (using [Canvas.getClipBounds], which works
+ * on all API levels), skipping the rest. The live stroke is rebuilt
+ * incrementally per event as an outline path using the same speed-width
+ * smoothing so it does not change shape when it finishes.
  *
  * All coordinates are page units (B5 PDF points). The canvas is expected to
  * already carry the [ViewTransform] when [drawFinished] / [drawText] is
@@ -31,10 +34,14 @@ import kotlin.math.min
  */
 class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer {
     private val store = StrokeStore()
-    private val livePath = Path()
+    private val livePath = Path()          // outline (FILL) of the in-progress stroke
     private val livePoints = ArrayList<PointF>()
+    private val liveWidths = ArrayList<Int>()
+    private val widthTracker = WidthTracker()
     private val color = 0xFF000000.toInt()
     private val width = PEN_WIDTH_PT
+    /** Maximum stroke width (1.4x base) used to outset the live-stroke dirty rect. */
+    private val maxWidthPt = SpeedWidth.MAX * PEN_WIDTH_PT
 
     /** Bounds of points added since the last [takeDirtyBounds], expanded by [width]. */
     private val dirtyBounds = RectF()
@@ -47,9 +54,7 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
 
     private val finishedPaint = Paint().apply {
         isAntiAlias = true
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
+        style = Paint.Style.FILL
     }
 
     /** Draws committed text and math items and lays out math items once the engine is ready. */
@@ -62,28 +67,36 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
     override fun beginStroke(point: PointF, eventTime: Long) {
         livePath.reset()
         livePoints.clear()
+        liveWidths.clear()
+        widthTracker.reset()
         dirtyBounds.setEmpty()
         lastLivePoint = point
-        livePath.moveTo(point.x, point.y)
+        val firstByte = widthTracker.add(point.x, point.y, eventTime)
         livePoints.add(point)
+        liveWidths.add(firstByte)
+        rebuildLiveOutline()
         expandDirty(point.x, point.y)
         // NOTE: do NOT clear redo here. add() on commit clears redo, so a
         // cancelled touch no longer wipes the redo stack.
     }
 
-    override fun addPoint(point: PointF) {
-        livePath.lineTo(point.x, point.y)
+    override fun addPoint(point: PointF, eventTimeMs: Long) {
+        val byte = widthTracker.add(point.x, point.y, eventTimeMs)
         livePoints.add(point)
+        liveWidths.add(byte)
         lastLivePoint = point
         expandDirty(point.x, point.y)
+        rebuildLiveOutline()
     }
 
     override fun commitStroke(eventTime: Long) {
         inputDelayMs = SystemClock.uptimeMillis() - eventTime
         if (!livePath.isEmpty) {
-            // Simplify before building the retained geometry; keep first and last points.
-            val kept = Simplify.simplify(
+            // Simplify before building the retained geometry; keep first and last points,
+            // carrying the per-point width bytes along with the kept points.
+            val (kept, keptWidths) = Simplify.simplifyWithWidths(
                 livePoints,
+                liveWidths,
                 SIMPLIFY_TOLERANCE_PT,
                 { it.x },
                 { it.y }
@@ -91,6 +104,7 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
             store.add(
                 StrokeBuilder.geometry(
                     kept,
+                    keptWidths,
                     color,
                     width,
                     livePoints.size,
@@ -102,6 +116,8 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         }
         livePath.reset()
         livePoints.clear()
+        liveWidths.clear()
+        widthTracker.reset()
         lastLivePoint = null
         dirtyBounds.setEmpty()
     }
@@ -177,10 +193,13 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         val removed = mutableListOf<FinishedStrokeGeometry>()
         for (s in store.all) {
             if (s in pendingErase) continue // already queued by this drag
+            // The eraser tolerance uses the stored per-point half width
+            // (maximum) on top of the eraser radius.
+            val effRadius = kotlin.math.max(radius, s.maxHalfWidth)
             if (Eraser.touches(
                     s.points, { it.x }, { it.y },
                     Eraser.Bounds(s.bounds.left, s.bounds.top, s.bounds.right, s.bounds.bottom),
-                    x, y, radius)) {
+                    x, y, effRadius)) {
                 pendingErase.add(s)
                 removed.add(s)
             }
@@ -230,7 +249,9 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
             StrokeData(
                 color = s.color,
                 width = s.width,
-                points = s.points.map { StrokePoint(it.x, it.y) }
+                points = s.points.zip(s.widthBytes) { pt, w ->
+                    StrokePoint(pt.x, pt.y, w)
+                }
             )
         },
         texts = store.texts.toList()
@@ -249,9 +270,10 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         pointCountKeptTotal = 0
         val geometry = strokes.map { s ->
             val pts = s.points.map { PointF(it.x, it.y) }
+            val widths = s.points.map { it.widthByte }
             pointCountRawTotal += pts.size
             pointCountKeptTotal += pts.size
-            StrokeBuilder.geometry(pts, s.color, s.width, pts.size, pts.size)
+            StrokeBuilder.geometry(pts, widths, s.color, s.width, pts.size, pts.size)
         }
         val textItems = texts.map { t ->
             val item = TextItem(t.text, t.x, t.lineIndex, t.kind)
@@ -294,13 +316,12 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
     override fun drawFinished(canvas: Canvas) {
         // [Canvas.getClipBounds] works on all API levels (unlike
         // [Canvas.quickReject], API 30+). Fetch once per call; cull at stroke
-        // level, then per chunk.
+        // level, then per chunk. Outlines are drawn FILL with antialiasing.
         if (!canvas.getClipBounds(clipRect)) return
         for (s in store.all) {
             if (s in pendingErase) continue // erased this drag: hide until completeErase commits
             if (!intersects(clipRect, s.bounds)) continue
             finishedPaint.color = s.color
-            finishedPaint.strokeWidth = s.width
             for (c in s.drawChunks) {
                 if (!intersects(clipRect, c.bounds)) continue
                 canvas.drawPath(c.path, finishedPaint)
@@ -318,16 +339,23 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         textDrawer.layoutMathItems(store.texts)
     }
 
-    /** Expanded by the stroke width so the round cap/join rendering around each point is covered by the invalidation. */
+    /** Expanded by the maximum stroke width so the live outline is fully covered by invalidation. */
     private fun expandDirty(x: Float, y: Float) {
         if (dirtyBounds.isEmpty) {
-            dirtyBounds.set(x - width, y - width, x + width, y + width)
+            dirtyBounds.set(x - maxWidthPt, y - maxWidthPt, x + maxWidthPt, y + maxWidthPt)
         } else {
-            dirtyBounds.left = min(dirtyBounds.left, x - width)
-            dirtyBounds.top = min(dirtyBounds.top, y - width)
-            dirtyBounds.right = max(dirtyBounds.right, x + width)
-            dirtyBounds.bottom = max(dirtyBounds.bottom, y + width)
+            dirtyBounds.left = min(dirtyBounds.left, x - maxWidthPt)
+            dirtyBounds.top = min(dirtyBounds.top, y - maxWidthPt)
+            dirtyBounds.right = max(dirtyBounds.right, x + maxWidthPt)
+            dirtyBounds.bottom = max(dirtyBounds.bottom, y + maxWidthPt)
         }
+    }
+
+    /** Rebuilds the live outline path from the accumulated live points and widths. */
+    private fun rebuildLiveOutline() {
+        livePath.reset()
+        if (livePoints.isEmpty()) return
+        livePath.addPath(StrokeBuilder.buildOutlinePath(livePoints, liveWidths))
     }
 
     /** True when [clip] (a [Rect]) and [bounds] (a [RectF]) overlap. No allocation. */

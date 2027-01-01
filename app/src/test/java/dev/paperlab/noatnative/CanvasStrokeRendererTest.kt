@@ -1,11 +1,12 @@
 package dev.paperlab.noatnative
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Unit tests for the pure [strokeBounds] function. */
+/** Unit tests for the pure [strokeBounds] function and variable-width outline bounds. */
 public class CanvasStrokeRendererTest {
 
     @Test
@@ -46,5 +47,25 @@ public class CanvasStrokeRendererTest {
     @Test
     public fun strokeBoundsEmptyReturnsNull() {
         assertNull(strokeBounds(emptyList<StrokePoint>(), 2f, { it.x }, { it.y }))
+    }
+
+    // --- variable-width outline bounds (StrokeBuilder.strokeBounds with width bytes) ---
+
+    @Test
+    public fun variableWidthStrokeBoundsInflatesByMaxHalfWidth() {
+        // Same geometry, different widths -> bounds expand by the max half width.
+        val pts = listOf(StrokeOutline.Pt(0f, 0f), StrokeOutline.Pt(10f, 0f))
+        val narrow = StrokeBuilder.strokeBounds(pts, listOf(0, 0), { it.x }, { it.y })!!   // 0.6x -> half 0.3
+        val wide = StrokeBuilder.strokeBounds(pts, listOf(255, 255), { it.x }, { it.y })!! // 1.4x -> half 0.7
+        assertEquals(-0.3f, narrow.minX, 0.001f)
+        assertEquals(10.3f, narrow.maxX, 0.001f)
+        assertEquals(-0.7f, wide.minX, 0.001f)
+        assertEquals(10.7f, wide.maxX, 0.001f)
+        assertTrue("wide contains narrow", wide.minX <= narrow.minX && wide.maxX >= narrow.maxX)
+    }
+
+    @Test
+    public fun variableWidthStrokeBoundsEmptyReturnsNull() {
+        assertNull(StrokeBuilder.strokeBounds(emptyList<StrokeOutline.Pt>(), emptyList(), { it.x }, { it.y }))
     }
 }

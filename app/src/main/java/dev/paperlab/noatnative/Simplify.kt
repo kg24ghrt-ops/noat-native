@@ -59,6 +59,61 @@ object Simplify {
         return points.withIndex().filter { keep[it.index] }.map { it.value }
     }
 
+    /**
+     * Ramer–Douglas–Peucker simplification that carries a parallel [widths]
+     * list (one byte per point) so the width stays aligned with each KEPT
+     * point. Returns the kept points and the parallel kept widths.
+     *
+     * @param points the polyline to simplify
+     * @param widths one width byte per point, parallel to [points]
+     * @param tolerance perpendicular-distance threshold, in pixels
+     * @param x extractor for the horizontal coordinate
+     * @param y extractor for the vertical coordinate
+     * @return a Pair of (kept points, kept widths), both subsets of the input
+     */
+    fun <T> simplifyWithWidths(
+        points: List<T>,
+        widths: List<Int>,
+        tolerance: Float,
+        x: (T) -> Float,
+        y: (T) -> Float
+    ): Pair<List<T>, List<Int>> {
+        val n = points.size
+        if (n <= 2) return Pair(points.toList(), widths.take(n).toList())
+
+        val keep = BooleanArray(n)
+        keep[0] = true
+        keep[n - 1] = true
+
+        val stack = ArrayList<Pair<Int, Int>>()
+        stack.add(Pair(0, n - 1))
+        while (stack.isNotEmpty()) {
+            val (start, end) = stack.removeAt(stack.size - 1)
+            var maxDist = tolerance
+            var farthest = -1
+            val x1 = x(points[start])
+            val y1 = y(points[start])
+            val x2 = x(points[end])
+            val y2 = y(points[end])
+            for (i in start + 1 until end) {
+                val d = perpendicularDistance(x(points[i]), y(points[i]), x1, y1, x2, y2)
+                if (d > maxDist) {
+                    maxDist = d
+                    farthest = i
+                }
+            }
+            if (farthest != -1) {
+                keep[farthest] = true
+                stack.add(Pair(start, farthest))
+                stack.add(Pair(farthest, end))
+            }
+        }
+
+        val keptPoints = points.withIndex().filter { keep[it.index] }.map { it.value }
+        val keptWidths = widths.withIndex().filter { keep[it.index] }.map { it.value }
+        return Pair(keptPoints, keptWidths)
+    }
+
     private fun perpendicularDistance(
         px: Float, py: Float,
         x1: Float, y1: Float,

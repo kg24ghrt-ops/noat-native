@@ -6,28 +6,36 @@ import java.nio.charset.StandardCharsets
 
 /**
  * One point in page coordinates. Pure Kotlin: no Android types.
+ *
+ * [widthByte] is the per-point speed-width byte (0..255) introduced in file
+ * format version 5: 128 = base width, 0 = minimum (0.6x), 255 = maximum
+ * (1.4x). Versions 2-4 have no per-point width and decode with the mid-range
+ * byte 128 (base width), rendering like before.
  */
-data class StrokePoint(val x: Float, val y: Float)
+data class StrokePoint(val x: Float, val y: Float, val widthByte: Int = SpeedWidth.BASE_BYTE)
 
 /**
  * One finished stroke as stored on disk: the color and width used to draw it,
- * and the kept (simplified) points.
+ * and the kept (simplified) points with their per-point width bytes.
  */
 data class StrokeData(val color: Int, val width: Float, val points: List<StrokePoint>)
 
 /**
- * The on-disk page format, version 4 (see [docs/FORMAT.md]):
+ * The on-disk page format, version 5 (see [docs/FORMAT.md]):
  *
- *   magic "NOAT" (4 bytes), version u16 (= 4), pageWidth f32, pageHeight f32,
+ *   magic "NOAT" (4 bytes), version u16 (= 5), pageWidth f32, pageHeight f32,
  *   strokeCount u32, per stroke: color i32 (ARGB), width f32, pointCount u32,
- *   then pointCount * (x f32, y f32), then textCount u32, then per text item:
- *   x f32, lineIndex u32, byteLength u32, kind u8 (0 = text, 1 = math),
- *   byteLength UTF-8 bytes, all little-endian.
+ *   then pointCount * (x f32, y f32, widthByte u8), then textCount u32, then
+ *   per text item: x f32, lineIndex u32, byteLength u32, kind u8 (0 = text,
+ *   1 = math), byteLength UTF-8 bytes, all little-endian.
  *
- * Writers emit version 4. Readers accept version 4, version 3 and version 2
- * (v2 has no text section and decodes to zero text items; v3 has no kind byte
- * and decodes all text items as kind TEXT); version 1 files are rejected, as
- * is any v4+ item whose kind is not 0 or 1: [decode] returns null for them.
+ * Writers emit version 5. Readers accept version 5, version 4, version 3 and
+ * version 2 (v2 has no text section and decodes to zero text items; v3 has no
+ * kind byte and decodes all text items as kind TEXT); version 1 files are
+ * rejected, as is any v4+ item whose kind is not 0 or 1: [decode] returns
+ * null for them. Strokes from versions 2-4 have no per-point width byte and
+ * decode with the mid-range byte 128 (base width), so they render like
+ * before.
  *
  * Limits (readers reject anything larger):
  *   - [MAX_STROKE_COUNT] = 100_000 strokes
@@ -48,9 +56,13 @@ data class StrokeData(val color: Int, val width: Float, val points: List<StrokeP
 object PageFile {
 
     private val MAGIC_BYTES: ByteArray = byteArrayOf(0x4E, 0x4F, 0x41, 0x54) // "NOAT" ASCII
-    private const val VERSION: Int = 4
+    private const val VERSION: Int = 5
     internal const val HEADER_SIZE: Int = 4 + 2 + 4 + 4 + 4 // magic + version + pageWidth + pageHeight + strokeCount
     internal const val STROKE_HEADER_SIZE: Int = 4 + 4 + 4 // color + width + pointCount
+    /** Per-point data size: x f32 + y f32 + widthByte u8 (version 5). */
+    internal const val POINT_SIZE_V5: Int = 4 + 4 + 1
+    /** Per-point data size for versions 2-4: x f32 + y f32 (no width byte). */
+    internal const val POINT_SIZE_V24: Int = 4 + 4
     internal const val TEXT_COUNT_SIZE: Int = 4
     /** x + lineIndex + byteLength + kind (version 4+ only). */
     internal const val TEXT_ITEM_HEADER_SIZE: Int = 4 + 4 + 4 + 1
@@ -91,7 +103,7 @@ object PageFile {
         for (t in texts) validateTextItem(t)
         val textBytes = texts.map { it.text.encodeToByteArray() }
         val size = HEADER_SIZE +
-            strokes.sumOf { STROKE_HEADER_SIZE + it.points.size * 8 } +
+            strokes.sumOf { STROKE_HEADER_SIZE + it.points.size * POINT_SIZE_V5 } +
             TEXT_COUNT_SIZE +
             texts.sumOf { TEXT_ITEM_HEADER_SIZE + it.text.encodeToByteArray().size }
         val buf = ByteArray(size)
@@ -117,10 +129,15 @@ object PageFile {
             writeUInt32(buf, p, s.points.size.toLong())
             p += 4
             for (pt in s.points) {
+                require(pt.widthByte in 0..255) {
+                    "widthByte ${pt.widthByte} out of range 0..255"
+                }
                 writeFloat32(buf, p, pt.x)
                 p += 4
                 writeFloat32(buf, p, pt.y)
                 p += 4
+                writeUInt8(buf, p, pt.widthByte)
+                p += 1
             }
         }
         writeUInt32(buf, p, texts.size.toLong())
@@ -153,7 +170,7 @@ object PageFile {
             if (bytes[i] != MAGIC_BYTES[i]) return null
         }
         val version = readUInt16(bytes, 4)
-        if (version != VERSION && version != 3 && version != 2) return null
+        if (version != VERSION && version != 4 && version != 3 && version != 2) return null
         val pageWidth = java.lang.Float.intBitsToFloat(readInt32(bytes, 6))
         val pageHeight = java.lang.Float.intBitsToFloat(readInt32(bytes, 10))
         if (!pageWidth.isFinite() || !pageHeight.isFinite()) return null
@@ -171,9 +188,10 @@ object PageFile {
             if (!width.isFinite()) return null
             val pointCount = readUInt32(bytes, p + 8)
             if (pointCount > MAX_POINT_COUNT) return null
+            val pointStride = if (version == VERSION) POINT_SIZE_V5 else POINT_SIZE_V24
             val pointsStart = p + STROKE_HEADER_SIZE
-            if (bytes.size.toLong() - pointsStart < pointCount.toLong() * 8) return null
-            val points = MutableList(pointCount.toInt()) { StrokePoint(0f, 0f) }
+            if (bytes.size.toLong() - pointsStart < pointCount.toLong() * pointStride) return null
+            val points = MutableList(pointCount.toInt()) { StrokePoint(0f, 0f, SpeedWidth.BASE_BYTE) }
             var pp = pointsStart
             for (j in 0 until pointCount.toInt()) {
                 val x = java.lang.Float.intBitsToFloat(readInt32(bytes, pp))
@@ -181,7 +199,9 @@ object PageFile {
                 val y = java.lang.Float.intBitsToFloat(readInt32(bytes, pp))
                 pp += 4
                 if (!x.isFinite() || !y.isFinite()) return null
-                points[j] = StrokePoint(x, y)
+                val widthByte = if (version == VERSION) readUInt8(bytes, pp) else SpeedWidth.BASE_BYTE
+                pp += if (version == VERSION) 1 else 0
+                points[j] = StrokePoint(x, y, widthByte)
             }
             p = pp
             strokes[i] = StrokeData(color, width, points)
@@ -196,10 +216,10 @@ object PageFile {
     }
 
     /**
-     * Decodes the text section starting at [start]. [version] (3 or 4) decides
+     * Decodes the text section starting at [start]. [version] (3, 4 or 5) decides
      * whether each item block carries the kind byte: version 3 items have no
-     * kind and decode as [ItemKind.TEXT]; version 4 items carry a kind u8 after
-     * byteLength and any other kind value rejects the file. Returns null on
+     * kind and decode as [ItemKind.TEXT]; versions 4 and 5 items carry a kind u8
+     * after byteLength and any other kind value rejects the file. Returns null on
      * truncation, oversized counts, non-finite x, out-of-range lineIndex,
      * invalid kind or invalid UTF-8. Never throws.
      */
@@ -212,8 +232,8 @@ object PageFile {
         if (bytes.size.toLong() - start < TEXT_COUNT_SIZE) return null
         val textCount = readUInt32(bytes, start)
         if (textCount > MAX_TEXT_COUNT) return null
-        // Version 3 items have no kind byte; version 4 items do.
-        val itemHeader = if (version == 4) TEXT_ITEM_HEADER_SIZE else TEXT_ITEM_HEADER_SIZE - 1
+        // Version 3 items have no kind byte; versions 4 and 5 items do.
+        val itemHeader = if (version >= 4) TEXT_ITEM_HEADER_SIZE else TEXT_ITEM_HEADER_SIZE - 1
         if (bytes.size.toLong() - (start + TEXT_COUNT_SIZE) < textCount.toLong() * itemHeader.toLong()) {
             return null
         }
@@ -229,7 +249,7 @@ object PageFile {
             val byteLength = readUInt32(bytes, p + 8)
             if (byteLength > MAX_TEXT_BYTES) return null
             val kind = when {
-                version == 4 -> readUInt8(bytes, p + 12)
+                version >= 4 -> readUInt8(bytes, p + 12)
                 else -> ITEM_KIND_TEXT
             }
             if (kind != ITEM_KIND_TEXT && kind != ITEM_KIND_MATH) return null
