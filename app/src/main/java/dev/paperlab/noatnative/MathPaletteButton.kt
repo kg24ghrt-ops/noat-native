@@ -5,7 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.View
-import androidx.core.content.ContextCompat
+import com.google.android.material.color.MaterialColors
 
 /**
  * A single palette button. Draws [entry.previewLatex] through [MathEngine.draw]
@@ -54,9 +54,13 @@ class MathPaletteButton @JvmOverloads constructor(
     /** True when the preview LaTeX could not be typeset. */
     private var layoutFailed: Boolean = false
 
-    /** Paint for the fallback label. */
+    /** Paint for the fallback label. Colour resolved from the theme attribute
+     *  colorOnSurface (themed context), not a hard-coded colour. */
     private val labelPaint = Paint().apply {
-        color = ContextCompat.getColor(context, R.color.ink_dark)
+        color = MaterialColors.getColor(
+            this@MathPaletteButton,
+            com.google.android.material.R.attr.colorOnSurface
+        )
         textSize = 12f * density
         isAntiAlias = true
     }
@@ -64,6 +68,9 @@ class MathPaletteButton @JvmOverloads constructor(
     init {
         isFocusable = false
         isFocusableInTouchMode = false
+        // Rounded tonal background (colorSurfaceContainerHighest, 12dp radius)
+        // with a ripple foreground: themed, no hard-coded chrome colour.
+        setBackgroundResource(R.drawable.palette_button_bg)
         setMinimumWidth(minWidthPx)
         setMinimumHeight(minHeightPx)
     }

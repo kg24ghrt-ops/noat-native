@@ -23,3 +23,6 @@ captures/
 .cxx/
 google-services.json
 vcs.xml
+
+# Local Android SDK download (not part of the project).
+.android-sdk/

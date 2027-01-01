@@ -1,6 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.NoatNative" parent="Theme.MaterialComponents.Light.NoActionBar">
+    <style name="Theme.NoatNative" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- Window background stays the page cream so there is no theme flash; the page view draws paper itself. -->
         <item name="android:windowBackground">@color/paper_color</item>
+        <!-- Fallback seed palette (calm ink-blue primary, warm neutral surfaces) used when dynamic colour is unavailable. -->
+        <item name="colorPrimary">#3A56B8</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#DCE4FE</item>
+        <item name="colorOnPrimaryContainer">#1C2E5E</item>
+        <item name="colorSecondary">#6E5E9E</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#E9E2F4</item>
+        <item name="colorOnSecondaryContainer">#3A3052</item>
+        <item name="colorSurface">#F8F1E6</item>
+        <item name="colorOnSurface">#2B2B2B</item>
+        <item name="colorSurfaceContainer">#F0E6D8</item>
+        <item name="colorSurfaceContainerHighest">#E8DCC0</item>
+        <item name="colorSurfaceVariant">#E4D6BE</item>
+        <item name="colorOnSurfaceVariant">#5C523E</item>
+        <item name="colorOutline">#B9A886</item>
+        <item name="colorError">#B3261E</item>
+        <item name="colorOnError">#FFFFFF</item>
     </style>
 </resources>

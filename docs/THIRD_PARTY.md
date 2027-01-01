@@ -25,3 +25,12 @@
 - **Artifacts not included**: the greek/cyrillic font add-on artifacts are not
   dependencies; only `jlatexmath-android:0.2.0` itself is used.
 - **Scope**: added in version 1.10.0.
+
+## com.google.android.material:material 1.13.0
+
+- **Purpose**: Material 3 components and theming for the app chrome (toolbar, tool toggle group, chips, MaterialAlertDialog, Material Symbols icons, dynamic color).
+- **Home**: https://github.com/material-components/material-components-android
+- **Maven coordinates**: `com.google.android.material:material:1.13.0` (mavenCentral/google())
+- **License**: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+- **How we use it**: `Theme.Material3.DayNight.NoActionBar` with a fallback seed palette (light and dark) plus `DynamicColors.applyToActivitiesIfAvailable` for wallpaper-derived Material You color on Android 12+. Chrome (toolbar, tool toggle, chips, dialogs) uses theme attributes (`colorSurface`, `colorOnSurface`, ...); the page paper and ink are not derived from the theme. `MaterialAlertDialog` confirms the destructive Clear action.
+- **Scope**: added in version 1.12.0.

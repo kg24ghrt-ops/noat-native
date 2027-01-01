@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/action_save_gallery"
+        android:title="@string/toolbar_save_gallery"
+        android:icon="@drawable/ic_download"
+        android:showAsAction="ifRoom|withText" />
+    <item
+        android:id="@+id/action_copy_results"
+        android:title="@string/toolbar_copy" />
+    <item
+        android:id="@+id/action_clear_page"
+        android:title="@string/toolbar_clear"
+        android:icon="@drawable/ic_delete_sweep"
+        android:showAsAction="ifRoom|withText" />
+</menu>

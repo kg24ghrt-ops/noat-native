@@ -1,16 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="toolbar_height">48dp</dimen>
-    <dimen name="toolbar_divider_height">1dp</dimen>
-    <dimen name="toolbar_button_padding_horizontal">4dp</dimen>
-    <dimen name="toolbar_button_min_width">48dp</dimen>
+    <!-- Top chrome heights. toolbarBottom = bar + tool row, so fit/pan/insets code is unchanged. -->
+    <dimen name="chrome_bar_height">56dp</dimen>
+    <dimen name="chrome_tool_row_height">48dp</dimen>
+
+    <dimen name="chrome_button_touch_target">48dp</dimen>
+    <dimen name="chrome_button_icon_padding">12dp</dimen>
+
+    <!-- Measurement overlay (page overlay, theme-independent). -->
     <dimen name="metrics_text_size">14sp</dimen>
-    <dimen name="eraser_radius">10dp</dimen>
     <dimen name="metrics_pad_start">8dp</dimen>
     <dimen name="metrics_pad_top">24dp</dimen>
     <dimen name="metrics_text_pad">4dp</dimen>
-    <dimen name="math_helper_row_height">40dp</dimen>
-    <dimen name="math_helper_button_min_width">34dp</dimen>
-    <dimen name="math_helper_button_padding_horizontal">6dp</dimen>
-    <dimen name="math_helper_text_size">10sp</dimen>
 </resources>

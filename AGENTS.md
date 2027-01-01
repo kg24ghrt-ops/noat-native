@@ -3,7 +3,6 @@
 This is a blank native Android app (Kotlin). No Ink API, no Rust yet.
 
 ## Project rules
-
 1. **One coordinate space — page space.** All drawing and hit-testing happens
    in page space (B5 sheet points, [Page.PAGE_WIDTH] x [Page.PAGE_HEIGHT]);
    screen px only exists inside [ViewTransform]. Do not introduce a second
@@ -33,6 +32,8 @@ This is a blank native Android app (Kotlin). No Ink API, no Rust yet.
    Every PR that adds code, a dependency, an abstraction, or a setting
    must state the measured need for it. When in doubt, delete instead of
    adding.
+
+   Chrome is Material 3 and themed; page and ink are theme-independent.
 
 ## Scope of this PR (Milestone 1)
 

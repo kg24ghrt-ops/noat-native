@@ -9,21 +9,27 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.ToggleButton
 import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
 
 /**
- * The math palette: a scrolling category chip row plus a scrolling button
- * strip for the chosen category, and one toggle for expanded grid mode.
+ * The math palette: a Material 3 surface panel with rounded top corners.
+ *
+ * Row 1: a horizontally scrolling [ChipGroup] of single-selection category
+ * chips, with a grid/list toggle icon button at the right end of the same
+ * row. Row 2: the button strip (list mode) or the capped grid (grid mode).
+ * The palette has two rows, not three.
  *
  * Layouts are created lazily the first time a category is shown (engine
  * ready, main thread). Each [MathPaletteButton] draws its preview through
  * [MathEngine.draw]; a failed preview falls back to a short plain label.
- * No bitmap caches anywhere.
+ * Buttons keep a rounded tonal background (colorSurfaceContainerHighest,
+ * 12dp radius) and a ripple foreground. No bitmap caches anywhere.
  *
  * The expanded grid is capped at [GRID_MAX_HEIGHT_FRACTION] of the parent view's
- * height and scrolls internally. Button widths wrap content between
- * [MathPaletteButton.MIN_WIDTH_DP] and [MathPaletteButton.MAX_WIDTH_DP].
+ * height and scrolls internally.
  */
 class MathPaletteView @JvmOverloads constructor(
     context: Context,
@@ -40,7 +46,7 @@ class MathPaletteView @JvmOverloads constructor(
 
     private val density: Float = context.resources.getDisplayMetrics().density
     private val buttonHeightPx: Int = (50f * density + 0.5f).toInt()
-    private val chipHeightPx: Int = (32f * density + 0.5f).toInt()
+    private val rowHeightPx: Int = (56f * density + 0.5f).toInt()
 
     /** The currently selected category. */
     var currentCategory: MathPaletteCategory = MathPaletteCategory.NUMBERS
@@ -53,8 +59,16 @@ class MathPaletteView @JvmOverloads constructor(
     /** Invoked when the palette's own measured height changes. */
     var onHeightChanged: (() -> Unit)? = null
 
-    private val chipRow = LinearLayout(context).apply {
+    private val chipGroup = ChipGroup(context).apply {
+        setSingleSelection(true)
+        setSelectionRequired(true)
+    }
+    private val row1 = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    private val row1Scroll = HorizontalScrollView(context).apply {
+        setHorizontalScrollBarEnabled(false)
     }
     private val stripScroll = HorizontalScrollView(context).apply {
         setHorizontalScrollBarEnabled(false)
@@ -67,11 +81,7 @@ class MathPaletteView @JvmOverloads constructor(
     }
     private val gridContainer = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-    }
-    private val gridToggle = ToggleButton(context).apply {
-        textOn = "Grid"
-        textOff = "List"
-        isChecked = false
+        gravity = Gravity.CENTER
     }
 
     /** Built once per category, lazily on first show. */
@@ -81,39 +91,52 @@ class MathPaletteView @JvmOverloads constructor(
     private var maxGridHeightPx = Int.MAX_VALUE
     private var lastPaletteHeight = -1
 
+    private lateinit var gridToggle: MaterialButton
+
     init {
         orientation = LinearLayout.VERTICAL
         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        // Surface-container panel with rounded top corners (theme-resolved).
+        setBackgroundResource(R.drawable.palette_panel_bg)
 
-        // Category chip row.
-        val chipScroll = HorizontalScrollView(context).apply {
-            setHorizontalScrollBarEnabled(false)
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, chipHeightPx)
-        }
+        // Row 1: category chips + grid/list toggle.
         for (cat in MathPaletteCategory.ordered) {
-            val chip = ButtonFactory.categoryChip(context, cat.displayName) {
-                showCategory(cat)
+            val chip = Chip(context).apply {
+                text = cat.displayName
+                isCheckable = true
+                setOnClickListener { showCategory(cat) }
             }
-            chipRow.addView(chip)
+            chipGroup.addView(chip)
         }
-        chipScroll.addView(chipRow)
-        addView(chipScroll)
+        row1.addView(chipGroup)
 
-        // Button area: strip and grid, only one visible at a time.
+        gridToggle = MaterialButton(context).apply {
+            contentDescription = context.getString(R.string.content_desc_grid_toggle)
+            setIconResource(R.drawable.ic_grid_view)
+            iconGravity = Gravity.END
+            setAllCaps(false)
+            setPadding(12, 0, 12, 0)
+            minWidth = (40f * density).toInt()
+            minHeight = rowHeightPx
+            setOnClickListener {
+                gridMode = !gridMode
+                updateToggleIcon()
+                stripScroll.visibility = if (gridMode) View.GONE else View.VISIBLE
+                gridScroll.visibility = if (gridMode) View.VISIBLE else View.GONE
+                applyGridHeightCap()
+                if (gridMode) buildGrid() else buildStrip()
+            }
+        }
+        row1.addView(gridToggle)
+
+        row1Scroll.addView(row1)
+        addView(row1Scroll)
+
+        // Row 2: strip and grid, only one visible at a time.
         stripScroll.addView(stripContainer)
         gridScroll.addView(gridContainer)
         addView(stripScroll)
         addView(gridScroll)
-
-        // Grid toggle.
-        gridToggle.setOnCheckedChangeListener { _, isChecked ->
-            gridMode = isChecked
-            stripScroll.visibility = if (isChecked) View.GONE else View.VISIBLE
-            gridScroll.visibility = if (isChecked) View.VISIBLE else View.GONE
-            applyGridHeightCap()
-            if (isChecked) buildGrid() else buildStrip()
-        }
-        addView(gridToggle)
 
         // Re-apply the grid cap and notify height changes whenever the palette
         // is laid out (parent resize, category switch, grid toggle).
@@ -139,17 +162,22 @@ class MathPaletteView @JvmOverloads constructor(
     /** Switches to [category], building its buttons lazily on first show. */
     fun showCategory(category: MathPaletteCategory) {
         currentCategory = category
-        refreshChips()
+        // Refresh the chip states.
+        for (i in 0 until chipGroup.childCount) {
+            val child = chipGroup.getChildAt(i)
+            if (child is Chip) {
+                child.isChecked = MathPaletteCategory.ordered[i] == category
+            }
+        }
         applyGridHeightCap()
         if (gridMode) buildGrid() else buildStrip()
     }
 
-    private fun refreshChips() {
-        for (i in 0 until chipRow.childCount) {
-            val child = chipRow.getChildAt(i)
-            val cat = MathPaletteCategory.ordered[i]
-            child.isEnabled = cat != currentCategory
-        }
+    private fun updateToggleIcon() {
+        gridToggle.setIconResource(if (gridMode) R.drawable.ic_view_agenda else R.drawable.ic_grid_view)
+        gridToggle.contentDescription = context.getString(
+            if (gridMode) R.string.content_desc_list_view else R.string.content_desc_grid_view
+        )
     }
 
     /** Caps the expanded grid scroll view at 40% of the parent height. */
@@ -208,19 +236,8 @@ class MathPaletteView @JvmOverloads constructor(
             button.retryLayout()
         }
     }
-}
 
-/** Simple factory for category chips (keeps this file focused on layout). */
-object ButtonFactory {
-    fun categoryChip(context: Context, label: String, onClick: () -> Unit): android.widget.Button {
-        return android.widget.Button(context).apply {
-            this.text = label
-            setAllCaps(false)
-            setBackgroundResource(R.drawable.button_ripple)
-            setTextColor(
-                ContextCompat.getColor(context, R.color.ink_dark)
-            )
-            setOnClickListener { onClick() }
-        }
-    }
+    /** True when (x, y) falls inside the palette bounds. */
+    fun hits(x: Float, y: Float): Boolean =
+        x >= left && x <= right && y >= top && y <= bottom
 }
