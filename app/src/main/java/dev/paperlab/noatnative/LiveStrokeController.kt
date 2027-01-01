@@ -54,9 +54,9 @@ class LiveStrokeController(
         return when (kind) {
             is LiveSurfaceKind.FRONT_BUFFERED ->
                 frontBufferSurfaceFactory?.invoke(context)
-                    ?: LegacyLiveSurface(renderer, liveView, transformProvider)
+                    ?: LegacyLiveSurface(liveView, transformProvider)
             is LiveSurfaceKind.LEGACY ->
-                LegacyLiveSurface(renderer, liveView, transformProvider)
+                LegacyLiveSurface(liveView, transformProvider)
         }
     }
 
@@ -69,10 +69,10 @@ class LiveStrokeController(
         startFrameLoop()
     }
 
-    /** Feeds newly captured points to the surface. */
-    fun appendPoints(fromIndex: Int, toIndex: Int) {
-        surface.append(fromIndex, toIndex)
-        livePointCount = toIndex.coerceAtLeast(livePointCount)
+    /** Feeds newly captured points to the surface. Each FloatArray is (pageX, pageY, widthByte). */
+    fun appendPoints(points: List<FloatArray>) {
+        surface.append(points)
+        livePointCount += points.size
     }
 
     /** Records a point for prediction (page-space x, y + event timestamp ms). */
@@ -117,7 +117,9 @@ class LiveStrokeController(
             surface.begin(first[0].x, first[0].y, first[0].widthByte)
         }
         if (pointCount > 1) {
-            surface.append(1, pointCount)
+            val rest = renderer.capturedPointsInRange(1, pointCount)
+                .map { floatArrayOf(it.x, it.y, it.widthByte.toFloat()) }
+            surface.append(rest)
         }
     }
 

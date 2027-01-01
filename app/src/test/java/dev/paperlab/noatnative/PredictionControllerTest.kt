@@ -41,7 +41,7 @@ public class PredictionControllerTest {
         var lastPredicted: List<FloatArray>? = null
 
         override fun begin(pointX: Float, pointY: Float, widthByte: Int) {}
-        override fun append(fromIndex: Int, toIndex: Int) {}
+        override fun append(points: List<FloatArray>) {}
         override fun setPredicted(predictedPoints: List<FloatArray>?) { lastPredicted = predictedPoints }
         override fun commit() {}
         override fun cancel() {}

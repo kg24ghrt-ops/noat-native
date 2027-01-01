@@ -212,7 +212,11 @@ class PageTouchController(
                 liveController.recordPoint(event.eventTime, cp.x, cp.y)
                 livePointCount++
                 // Feed the live surface only the newly captured segments.
-                liveController.appendPoints(start, livePointCount)
+                val newPoints = (renderer as? CanvasStrokeRenderer)
+                    ?.capturedPointsInRange(start, livePointCount)
+                    ?.map { floatArrayOf(it.x, it.y, it.widthByte.toFloat()) }
+                    ?: emptyList()
+                liveController.appendPoints(newPoints)
                 canvas.onLivePathChanged()
             }
         }
@@ -244,7 +248,11 @@ class PageTouchController(
                 livePointCount++
                 // Feed the live surface the final up-point before committing so
                 // the stroke tail doesn't stop one segment short under the finger.
-                liveController.appendPoints(livePointCount - 1, livePointCount)
+                val finalPoints = (renderer as? CanvasStrokeRenderer)
+                    ?.capturedPointsInRange(livePointCount - 1, livePointCount)
+                    ?.map { floatArrayOf(it.x, it.y, it.widthByte.toFloat()) }
+                    ?: emptyList()
+                liveController.appendPoints(finalPoints)
                 renderer.commitStroke(event.eventTime)
                 liveController.commitStroke()
                 livePointCount = 0

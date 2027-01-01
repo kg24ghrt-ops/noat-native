@@ -14,7 +14,6 @@ import android.graphics.RectF
  * invalidation time. Never touches views on any thread other than the UI thread.
  */
 class LegacyLiveSurface(
-    private val renderer: CanvasStrokeRenderer,
     private val liveView: LiveStrokeView,
     override val transformProvider: TransformProvider
 ) : LiveStrokeSurface {
@@ -28,12 +27,11 @@ class LegacyLiveSurface(
         dirtyBounds.setEmpty()
     }
 
-    override fun append(fromIndex: Int, toIndex: Int) {
-        val points = renderer.capturedPointsInRange(fromIndex, toIndex)
+    override fun append(points: List<FloatArray>) {
         if (points.isEmpty()) return
         try {
             for (p in points) {
-                expandDirty(p.x, p.y)
+                expandDirty(p[0], p[1])
             }
             val t = transformProvider
             liveView.invalidatePageRect(

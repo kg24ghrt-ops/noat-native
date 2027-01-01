@@ -22,12 +22,11 @@ interface LiveStrokeSurface {
     fun begin(pointX: Float, pointY: Float, widthByte: Int)
 
     /**
-     * Appends newly captured points since the previous append.
-     * [fromIndex] (inclusive) to [toIndex] (exclusive) index into the renderer's captured-point
-     * list; each point carries its page-space x, y and the per-point width byte from F1's
-     * [SpeedWidth]. The surface renders only these new points — it never replays earlier ones.
+     * Appends newly captured points since the previous append. Each [FloatArray] is
+     * (pageX, pageY, widthByte) in page units; the width byte comes from F1's [SpeedWidth].
+     * The surface renders only these new points — it never replays earlier ones.
      */
-    fun append(fromIndex: Int, toIndex: Int)
+    fun append(points: List<FloatArray>)
 
     /**
      * Replaces the predicted tail with [predictedPoints] (page-space points, width byte 128 =

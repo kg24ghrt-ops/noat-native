@@ -48,6 +48,10 @@ class PageView @JvmOverloads constructor(
 
     /** Optional factory for the front-buffered live surface (wired at integration with FrontBufferedLiveSurface). */
     var frontBufferSurfaceFactory: ((Context) -> LiveStrokeSurface)? = null
+        set(value) {
+            field = value
+            liveController?.frontBufferSurfaceFactory = value
+        }
 
     /** Open text/math edit session (draft + hidden input + idempotent commit). */
     private lateinit var editController: TextEditController
