@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.14.0 (2026-12-31) — Low-latency live stroke
+
+### Added
+- Low-latency live stroke (F2): `FrontBufferedLiveSurface` renders the stroke under the
+  finger with minimal delay on API 29+ via `androidx.graphics:graphics-core`
+  `LowLatencyCanvasView`, drawing into a front buffer that appears immediately under
+  the finger. `androidx.input:input-motionprediction:1.0.0` `MotionEventPredictor`
+  predicts the tail so the stroke keeps drawing slightly ahead of the finger.
+- `LiveStrokeSurface` contract + `TransformProvider` and `LivePoint` data types: one
+  surface per live stroke; `begin`/`append`/`setPredicted`/`commit`/`cancel`/`release`.
+  `TransformProvider` supplies the current `ViewTransform` (scale, tx, ty) read at draw
+  time; all coordinates stay in page space until converted at draw time.
+- `LiveStrokeDrawer`: shared drawing code — uses the same paint, width rule
+  (`SpeedWidth.byteToWidthPt`) and smoothing as committed strokes from F1, converting
+  page-space segments to screen-space outline drawing. One reusable Path/Paint.
+- `LiveSegmentQueue` (thread-safe SPSC queue of page-space segments), `PredictionWindow`
+  (bounded recent window + predicted tail per frame) and `LiveSurfaceSelector` (FRONT_BUFFERED / LEGACY)
+  were added in the prep/latency PR; they are wired into this PR's front-buffer surface.
+- Devices below API 29 (or when the front buffer fails) keep the existing `LiveStrokeView`
+  path unchanged; a render-thread exception is caught, reported once via `onFailure`,
+  and the surface falls back to the legacy surface for the rest of the process.
+
+### Changed
+- `versionCode` 28, `versionName` 1.14.0.
+- `docs/THIRD_PARTY.md`: added `androidx.graphics:graphics-core:1.0.0` and
+  `androidx.input:input-motionprediction:1.0.0` (both Apache 2.0).
+
 ## 1.13.0 (2026-12-31) — Smooth speed-width ink
 
 ### Added

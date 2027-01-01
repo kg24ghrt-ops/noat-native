@@ -40,6 +40,12 @@ Speed-width ink: captured points carry a per-point width byte (0..255) computed 
 pen width; finished strokes are retained variable-width outline Paths drawn FILL, and the live
 stroke uses the same smoothing so it does not change shape when it finishes.
 
+Low-latency live stroke: the stroke under the finger appears with minimal delay via
+LowLatencyCanvasView front-buffered drawing (API 29+) and MotionEventPredictor prediction;
+devices below API 29 keep the existing LiveStrokeView path unchanged. A render-thread failure
+falls back to the legacy surface without losing the in-progress stroke. Predicted points are
+never stored in the stroke. Gated by const ENABLE_PREDICTION = true.
+
 ## Scope of this PR (Milestone 1)
 
 Noat-native page view: a fill-the-screen drawing surface with deliberate
