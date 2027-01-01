@@ -13,9 +13,9 @@ android {
         minSdk = 24
         targetSdk = 36
 
-        val buildNumber = (project.findProperty("buildNumber") as? String)?.toInt() ?: 27
+        val buildNumber = (project.findProperty("buildNumber") as? String)?.toInt() ?: 28
         versionCode = buildNumber
-        versionName = "1.13.0"
+        versionName = "1.14.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -73,6 +73,12 @@ dependencies {
     // formulas onto an Android Canvas. Only MathEngine touches this library.
     // Its greek/cyrillic font artifacts are intentionally NOT added.
     implementation("ru.noties:jlatexmath-android:0.2.0")
+
+    // Low-latency live stroke (F2, API 29+).
+    // androidx.graphics:graphics-core — LowLatencyCanvasView for the front-buffered live stroke.
+    // androidx.input:input-motionprediction — MotionEventPredictor for predicted tail points.
+    implementation("androidx.graphics:graphics-core:1.0.0")
+    implementation("androidx.input:input-motionprediction:1.0.0")
 
     testImplementation("junit:junit:4.13.2")
 }
