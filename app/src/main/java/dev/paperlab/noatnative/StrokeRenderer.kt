@@ -25,7 +25,8 @@ class FinishedStrokeGeometry(
     val width: Float,
     /**
      * Bounds of the path, expanded by half the stroke width so that the drawn
-     * stroke (with its round caps/joins) is fully contained.
+     * stroke (with its round caps/joins) is fully contained. For variable-width
+     * strokes this uses the maximum half width over the stroke.
      */
     val bounds: RectF,
     /** The simplified polyline (page coordinates), used for eraser hit-testing. */
@@ -34,10 +35,17 @@ class FinishedStrokeGeometry(
     val pointCountRaw: Int,
     /** Number of points of this stroke kept after simplification. */
     val pointCountKept: Int,
+    /** Per-point speed-width bytes (0..255), parallel to [points]. */
+    val widthBytes: List<Int> = emptyList(),
     /**
-     * Drawing chunks of this stroke: each chunk's path and bounds. Built once
-     * at commit and at load; [drawFinished] skips chunks whose bounds do not
-     * intersect the canvas clip. Consecutive chunks share their boundary
+     * Maximum half width over the stroke's [widthBytes], used by the eraser as
+     * part of its hit-test tolerance.
+     */
+    val maxHalfWidth: Float = 0f,
+    /**
+     * Drawing chunks of this stroke: each chunk's outline path and bounds.
+     * Built once at commit and at load; [drawFinished] skips chunks whose bounds
+     * do not intersect the canvas clip. Consecutive chunks share their boundary
      * point, so retained points stay close to the original point count.
      */
     val drawChunks: List<DrawChunk> = emptyList()
@@ -64,7 +72,7 @@ data class PageSnapshot(val strokes: List<StrokeData>, val texts: List<TextItem>
  */
 interface StrokeRenderer {
     fun beginStroke(point: PointF, eventTime: Long)
-    fun addPoint(point: PointF)
+    fun addPoint(point: PointF, eventTimeMs: Long)
     fun commitStroke(eventTime: Long)
     fun clear()
     fun cancelStroke()
@@ -206,16 +214,16 @@ fun invalidateStrokeBounds(
     invalidate: (Int, Int, Int, Int) -> Unit
 ) {
     if (strokes.isEmpty()) return
-    var left = strokes[0].bounds.left - strokes[0].width
-    var top = strokes[0].bounds.top - strokes[0].width
-    var right = strokes[0].bounds.right + strokes[0].width
-    var bottom = strokes[0].bounds.bottom + strokes[0].width
+    var left = strokes[0].bounds.left - strokes[0].maxHalfWidth * 2f
+    var top = strokes[0].bounds.top - strokes[0].maxHalfWidth * 2f
+    var right = strokes[0].bounds.right + strokes[0].maxHalfWidth * 2f
+    var bottom = strokes[0].bounds.bottom + strokes[0].maxHalfWidth * 2f
     for (i in 1 until strokes.size) {
         val s = strokes[i]
-        left = min(left, s.bounds.left - s.width)
-        top = min(top, s.bounds.top - s.width)
-        right = max(right, s.bounds.right + s.width)
-        bottom = max(bottom, s.bounds.bottom + s.width)
+        left = min(left, s.bounds.left - s.maxHalfWidth * 2f)
+        top = min(top, s.bounds.top - s.maxHalfWidth * 2f)
+        right = max(right, s.bounds.right + s.maxHalfWidth * 2f)
+        bottom = max(bottom, s.bounds.bottom + s.maxHalfWidth * 2f)
     }
     invalidate(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
 }

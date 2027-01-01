@@ -1,17 +1,17 @@
 # Page file format — `.noat`
 
-All multi-byte integers are little-endian. This is version 4 of the format.
-Version 1 files are rejected by the reader (decode returns null). Versions 2
-and 3 are still accepted: they have no per-item kind and decode all text
-items as [TEXT] items. Version 2 files have no text section and decode to zero
-text items. Writers emit version 4.
+All multi-byte integers are little-endian. This is version 5 of the format.
+Version 1 files are rejected by the reader (decode returns null). Versions 2,
+3 and 4 are still accepted: they have no per-item kind (v2/v3) or no
+per-point width byte (v2-v4) and decode with sensible defaults. Writers emit
+version 5.
 
 ## File layout
 
 | Offset | Size | Field |
 |--------|------|-------|
 | 0 | 4 bytes | Magic: the ASCII bytes `N`, `O`, `A`, `T` ("NOAT"). |
-| 4 | 2 bytes | Version: `4` (unsigned u16). Versions `2` and `3` are also accepted; version 1 is rejected. |
+| 4 | 2 bytes | Version: `5` (unsigned u16). Versions `2`, `3` and `4` are also accepted; version 1 is rejected. |
 | 6 | 4 bytes | Page width as f32 (PDF points, 1/72 in). |
 | 10 | 4 bytes | Page height as f32 (PDF points, 1/72 in). |
 | 14 | 4 bytes | Stroke count (unsigned u32). |
@@ -26,7 +26,11 @@ text items. Writers emit version 4.
 | 4 bytes | Color as ARGB i32. |
 | 4 bytes | Width as f32 (page units). |
 | 4 bytes | Point count (unsigned u32). |
-| `8 × pointCount` bytes | Points: pairs of little-endian f32 `(x, y)` in page coordinates. |
+| `9 × pointCount` bytes | Points: triples of little-endian `(x f32, y f32, widthByte u8)` in page coordinates. `widthByte` is `0..255`, linearly mapping to the speed-width range `[0.6x, 1.4x]` of the base pen width; byte `128` = base width. |
+
+Versions 2-4 store `8 × pointCount` bytes per stroke (pairs of `(x f32, y f32)`
+with no width byte); readers decode those strokes with the constant mid-range
+width byte `128` (base width), so they render like before.
 
 ## Text item block
 

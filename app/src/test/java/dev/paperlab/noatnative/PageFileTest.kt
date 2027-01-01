@@ -80,9 +80,10 @@ public class PageFileTest {
         val v1 = bytes.copyOfRange(0, bytes.size)
         v1[4] = 1
         assertNull("version 1", PageFile.decode(v1))
-        val v5 = bytes.copyOfRange(0, bytes.size)
-        v5[4] = 5
-        assertNull("version 5", PageFile.decode(v5))
+        // Version 5 is now accepted; version 6 is rejected.
+        val v6 = bytes.copyOfRange(0, bytes.size)
+        v6[4] = 6
+        assertNull("version 6", PageFile.decode(v6))
     }
 
     @Test
@@ -166,7 +167,7 @@ public class PageFileTest {
         val bytes = PageFile.encode(strokes)
         assertEquals(
             "encoded size",
-            PageFile.HEADER_SIZE + PageFile.STROKE_HEADER_SIZE + pointCount * 8 + PageFile.TEXT_COUNT_SIZE,
+            PageFile.HEADER_SIZE + PageFile.STROKE_HEADER_SIZE + pointCount * PageFile.POINT_SIZE_V5 + PageFile.TEXT_COUNT_SIZE,
             bytes.size
         )
         val decoded = PageFile.decode(bytes)
@@ -267,12 +268,59 @@ public class PageFileTest {
     }
 
     @Test
-    public fun invalidMathKindRejected() {
-        val texts = listOf(TextItem("x", 10f, 5, ItemKind.TEXT))
-        val bytes = PageFile.encode(emptyList(), texts)
-        // Kind byte sits right after byteLength: offset 22 + 12 = 34.
-        bytes[34] = 9 // not 0 or 1
-        assertNull("invalid kind rejected", PageFile.decode(bytes.copyOfRange(0, bytes.size)))
+    public fun v5EncodesAndDecodesWidthBytes() {
+        // Version 5 stores a width byte per point; round trip keeps them.
+        val strokes = listOf(
+            StrokeData(0xFF000000.toInt(), 1.0f, listOf(
+                StrokePoint(0f, 0f, 10),
+                StrokePoint(10f, 10f, 200),
+                StrokePoint(20f, 0f, 255)
+            ))
+        )
+        val bytes = PageFile.encode(strokes)
+        val decoded = PageFile.decode(bytes)
+        assertTrue("v5 decode succeeded", decoded != null)
+        assertEquals(1, decoded!!.strokes.size)
+        val pts = decoded.strokes[0].points
+        assertEquals(3, pts.size)
+        assertEquals(10, pts[0].widthByte)
+        assertEquals(200, pts[1].widthByte)
+        assertEquals(255, pts[2].widthByte)
+        assertEquals(0f, pts[0].x, 0.0001f)
+        assertEquals(0f, pts[0].y, 0.0001f)
+        assertEquals(10f, pts[1].x, 0.0001f)
+        assertEquals(10f, pts[1].y, 0.0001f)
+    }
+
+    @Test
+    public fun v4StrokeDecodesWithMidRangeWidthByte() {
+        // A version 4 file (no width bytes) decodes every point with the
+        // mid-range byte 128 (base width), rendering like before.
+        val buf = ByteArray(18 + 12 + 16 + 4) // header + 1 stroke header + 2 points * 8 + textCount
+        byteArrayOf(0x4E, 0x4F, 0x41, 0x54).copyInto(buf, 0) // "NOAT"
+        buf[4] = 4; buf[5] = 0 // version 4
+        writeF32(buf, 6, PAGE_WIDTH)
+        writeF32(buf, 10, PAGE_HEIGHT)
+        writeU32(buf, 14, 1) // strokeCount
+        val p = 18
+        writeInt32(buf, p, 0xFF000000.toInt()) // color
+        writeF32(buf, p + 4, 1.0f) // width
+        writeU32(buf, p + 8, 2) // pointCount
+        // point 0: (0,0)
+        writeF32(buf, p + 12, 0f)
+        writeF32(buf, p + 16, 0f)
+        // point 1: (10,10)
+        writeF32(buf, p + 20, 10f)
+        writeF32(buf, p + 24, 10f)
+        writeU32(buf, p + 28, 0) // textCount
+        val decoded = PageFile.decode(buf)
+        assertTrue("v4 decode succeeded", decoded != null)
+        assertEquals(1, decoded!!.strokes.size)
+        val pts = decoded.strokes[0].points
+        assertEquals(2, pts.size)
+        // No width byte in v4 -> mid-range 128 (base width).
+        assertEquals(SpeedWidth.BASE_BYTE, pts[0].widthByte)
+        assertEquals(SpeedWidth.BASE_BYTE, pts[1].widthByte)
     }
 
     private fun writeF32(b: ByteArray, off: Int, value: Float) {
@@ -288,5 +336,18 @@ public class PageFileTest {
         b[off + 1] = ((value shr 8) and 0xFF).toByte()
         b[off + 2] = ((value shr 16) and 0xFF).toByte()
         b[off + 3] = ((value shr 24) and 0xFF).toByte()
+    }
+
+    private fun writeInt32(b: ByteArray, off: Int, value: Int) {
+        writeU32(b, off, value.toLong() and 0xFFFFFFFFL)
+    }
+
+    @Test
+    public fun invalidMathKindRejected() {
+        val texts = listOf(TextItem("x", 10f, 5, ItemKind.TEXT))
+        val bytes = PageFile.encode(emptyList(), texts)
+        // Kind byte sits right after byteLength: offset 22 + 12 = 34.
+        bytes[34] = 9 // not 0 or 1
+        assertNull("invalid kind rejected", PageFile.decode(bytes.copyOfRange(0, bytes.size)))
     }
 }

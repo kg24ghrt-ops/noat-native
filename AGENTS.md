@@ -35,6 +35,11 @@ This is a blank native Android app (Kotlin). No Ink API, no Rust yet.
 
    Chrome is Material 3 and themed; page and ink are theme-independent.
 
+Speed-width ink: captured points carry a per-point width byte (0..255) computed from finger speed
+(page units/sec), exponentially smoothed and change-limited, mapping to [0.6x, 1.4x] of the base
+pen width; finished strokes are retained variable-width outline Paths drawn FILL, and the live
+stroke uses the same smoothing so it does not change shape when it finishes.
+
 ## Scope of this PR (Milestone 1)
 
 Noat-native page view: a fill-the-screen drawing surface with deliberate
