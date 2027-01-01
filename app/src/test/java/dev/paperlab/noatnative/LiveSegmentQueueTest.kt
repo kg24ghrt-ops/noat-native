@@ -79,4 +79,20 @@ public class LiveSegmentQueueTest {
         }
         assertTrue("capacity 0 must throw", threw)
     }
+
+    @Test
+    public fun segmentWidthBytesPreservedThroughQueue() {
+        // Width bytes flow from captured points into PageSegment and survive
+        // offer/poll — the render thread draws variable width, not BASE_BYTE.
+        val seg = PageSegment(10f, 20f, 30f, 40f, startWidth = 200, endWidth = 255)
+        val q = LiveSegmentQueue(4)
+        assertTrue(q.offer(seg))
+        val polled = q.poll()!!
+        assertEquals(200, polled.startWidth)
+        assertEquals(255, polled.endWidth)
+        assertEquals(10f, polled.startX, 0.001f)
+        assertEquals(20f, polled.startY, 0.001f)
+        assertEquals(30f, polled.endX, 0.001f)
+        assertEquals(40f, polled.endY, 0.001f)
+    }
 }

@@ -3,6 +3,8 @@ package dev.paperlab.noatnative
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.PorterDuff
+import android.os.Handler
+import android.os.Looper
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup.LayoutParams
@@ -81,6 +83,10 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
 
     /** Guards [capturedPoints], [predicted] and [clearPending] between UI-thread writes and render-thread reads. */
     private val stateLock = Any()
+
+    /** Posts the failure callback to the main thread so the integrator's fallback
+     *  (surface switch, Choreographer, view invalidation) never runs on the render thread. */
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     // --- LiveStrokeSurface ---
 
@@ -181,12 +187,17 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
                     drainQueue(canvas, provider)
                 }
             } catch (t: Throwable) {
-                // Nothing throws on the render thread: report once, stay dead for the
-                // rest of the process; the integrator switches to the legacy surface.
+                // Nothing throws on the render thread: report once on the main thread,
+                // stay dead for the rest of the process; the integrator switches to
+                // the legacy surface. Posting to main keeps Choreographer/view calls
+                // in switchToLegacy off the render thread.
                 if (!failureReported) {
                     failureReported = true
                     frontBufferFailed = true
-                    onFailure?.invoke(t)
+                    val callback = onFailure
+                    if (callback != null) {
+                        mainHandler.post { callback(t) }
+                    }
                 }
             }
         }
@@ -237,5 +248,5 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
     }
 
     private fun seg(p0: FloatArray, p1: FloatArray): PageSegment =
-        PageSegment(p0[0], p0[1], p1[0], p1[1])
+        PageSegment(p0[0], p0[1], p1[0], p1[1], p0[2].toInt(), p1[2].toInt())
 }
