@@ -39,7 +39,9 @@
 ### Files
 - `PageView.kt` split (`PageViewTransform.kt`) and `CanvasStrokeRenderer.kt`
   split (`CanvasStrokeSnapshot.kt`) to stay under the 400-line cap; KDocs
-  intact. No bitmap caches; retained geometry only.
+  intact. `drawFinished` extracted into `FinishedStrokeDrawer.kt` (grain paint
+  with plain fallback; exception at draw time disables shaders process-wide).
+  No bitmap caches; retained geometry only.
 
 ## 1.14.1 (2026-12-31) — Low-latency ink: review fixes
 

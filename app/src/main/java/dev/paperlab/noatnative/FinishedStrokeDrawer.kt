@@ -54,14 +54,14 @@ internal class FinishedStrokeDrawer {
         pendingErase: List<FinishedStrokeGeometry>,
         useShaders: Boolean
     ) {
+        // Hoisted: one volatile read + uncontended check per draw call, not per stroke.
+        val grain = if (useShaders) InkShaders.inkPaint() else null
         for (s in store.all) {
             if (s in pendingErase) continue // erased this drag: hide until completeErase commits
             if (!intersects(clipRect, s.bounds)) continue
             // The grain paint is black by construction (ink is black in every
             // theme); the plain paint needs the per-stroke colour.
-            val grain = if (useShaders) InkShaders.inkPaint() else null
-            val paint = grain ?: plainFinishedPaint
-            if (grain == null) paint.color = s.color
+            val paint = grain ?: plainFinishedPaint.apply { color = s.color }
             for (c in s.drawChunks) {
                 if (!intersects(clipRect, c.bounds)) continue
                 canvas.drawPath(c.path, paint)
