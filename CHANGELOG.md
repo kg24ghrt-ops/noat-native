@@ -14,11 +14,17 @@
 - **Medium: Prediction fallback lifecycle.** `LiveStrokeController.switchToLegacy` detaches the failure callback before replaying the in-progress stroke, making fallback idempotent and preventing re-entrant switches. Only one rendering path owns the active stroke.
 - **Medium: Front-buffer view attachment.** `FrontBufferSurfaceHolder` creates the `FrontBufferedLiveSurface` eagerly, attaches its view to `PageView`'s hierarchy, and exposes a factory shared with `LiveStrokeController`. The surface is created lazily on first stroke so the factory can be wired first. `begin` shows the view (`VISIBLE`); `commit`/`cancel`/`release` hide it (`GONE`), so the low-latency surface is actually shown during a stroke on API 29+.
 
+- **Critical: Prediction clear erased captured ink.** The predicted-tail region was cleared with `canvas.drawRect(bounds, CLEAR)` and never redrawn, cutting rectangular holes (and tail notches at the stroke's end) into captured stroke pixels — especially visible on curved and self-crossing strokes. The front buffer now tracks every drawn captured-ink batch page-space via the new `CapturedInkTracker`; clearing the tail rectangle is always followed by a clipped redraw of exactly the intersecting captured batches (bounds inflated by max half width, plus a 2 px antialiasing margin shared by the clear, the clip and the page-space tracker query). Both clear sites (per-frame prediction update and prediction removal) restore captured ink. If the transform changed since ink was drawn, the surface falls back to a full clear+redraw instead of a stale clipped redraw.
+- **Critical: Live surface rendered raw points; committed stroke used kept points.** `FrontBufferedLiveSurface` rendered every raw MotionEvent point while `commitStroke()` built geometry from the simplified kept list, so the stroke visibly changed shape on lift. The kept stream is now extracted into the pure, JVM-testable `KeptPointFilter` (first point always kept, 0.2 pt distance-from-last-kept rule); the front buffer is fed exactly the kept slices that commit consumes (`keptPointsInRange` / `keptPointCount`), and the raw stream is no longer exposed to the surfaces. A sub-tolerance final ACTION_UP point is rejected consistently by both paths; the single-point dot and the lift-time geometry are now identical.
+- **Legacy fallback invalidation gap.** `LegacyLiveSurface` now expands the invalidated dirty rect over the whole segment between consecutive points (outset by the max full stroke width), not just the endpoints, so long fast segments cannot leave undrawn middle sections after a front-buffer failure replay.
+
 ### Changed
-- `versionCode` 29, `versionName` 1.14.1.
+- `FrontBufferedLiveSurface` keeps a single front buffer (no second prediction layer): clipping a redraw to the tail rect costs O(batch) and preserves the write-once captured buffer. KDoc drift corrected (incremental greedy filter with 0.2 pt tolerance, not RDP at 0.4 px).
 
 ### Tests
-- Added `LivePointTest` (consistent 3-component point representation).
+- `KeptPointFilterTest` (dense/rejected input, sparse retention, width-byte alignment, sharp turns, gentle curves, ACTION_UP handling, slice accumulation == commit stream, live-vs-commit outline equality via `StrokeOutline.build`, single-point taps).
+- `CapturedInkTrackerTest` (tail rect overlapping older captured batches, curved and self-crossing strokes, repeated prediction replacement, prediction-becomes-capture, predict removal before commit, unified clear/clip/query region, carry-over batch geometry, transform-stamp staleness, single-point batches).
+- `LivePointTest` (consistent 3-component point representation).
 - Added multi-scale screen-position + width-scaling tests in `LiveStrokeDrawerTest` (stroke width consistent at zoom 1x/2x/3x/5x).
 - Added long-stroke window-bounding tests in `PredictionWindowTest`.
 - Added queue-failure-return test in `LiveSegmentQueueTest`.

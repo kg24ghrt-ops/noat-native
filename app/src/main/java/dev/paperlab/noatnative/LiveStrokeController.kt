@@ -31,8 +31,8 @@ class LiveStrokeController(
 ) {
     private val sdkInt = android.os.Build.VERSION.SDK_INT
     private var frontBufferFailed = false
-    /** Captured live points handed to the surface this stroke, for replay on failure fallback. */
-    private var livePointCount = 0
+    /** Kept live points handed to the surface this stroke, for replay on failure fallback. */
+    private var liveKeptPointCount = 0
     /** The current live surface (created lazily on first [beginStroke]). */
     private var _surface: LiveStrokeSurface? = null
     /** The current live surface (may be replaced by legacy after a failure). */
@@ -89,14 +89,14 @@ class LiveStrokeController(
         prediction.bindSurface(s) // predictions draw to the actual active surface
         prediction.beginStroke()
         active = true
-        livePointCount = 1
+        liveKeptPointCount = 1
         startFrameLoop()
     }
 
-    /** Feeds newly captured points to the surface. Each LivePoint is (pageX, pageY, widthByte). */
+    /** Feeds newly kept points to the surface. Each LivePoint is (pageX, pageY, widthByte); kept points are the same stream used at commit. */
     fun appendPoints(points: List<LivePoint>) {
         surface.append(points)
-        livePointCount += points.size
+        liveKeptPointCount += points.size
     }
 
     /** Records a point for prediction (page-space x, y + event timestamp ms + action). */
@@ -109,7 +109,7 @@ class LiveStrokeController(
         surface.commit()
         prediction.endStroke()
         active = false
-        livePointCount = 0
+        liveKeptPointCount = 0
         stopFrameLoop()
     }
 
@@ -118,7 +118,7 @@ class LiveStrokeController(
         surface.cancel()
         prediction.endStroke()
         active = false
-        livePointCount = 0
+        liveKeptPointCount = 0
         stopFrameLoop()
     }
 
@@ -131,18 +131,18 @@ class LiveStrokeController(
     }
 
     /**
-     * Replays all captured points (from index 0 to [pointCount]) onto a newly created
+     * Replays all kept points (from index 0 to [pointCount]) onto a newly created
      * legacy surface after a front-buffer failure. Call this after [switchToLegacy].
      */
     fun replayTo(surface: LiveStrokeSurface, pointCount: Int) {
         if (pointCount <= 0) return
         // Re-read the first point to re-begin, then append the rest.
-        val first = renderer.capturedPointsInRange(0, 1)
+        val first = renderer.keptPointsInRange(0, 1)
         if (first.isNotEmpty()) {
             surface.begin(first[0].x, first[0].y, first[0].widthByte)
         }
         if (pointCount > 1) {
-            val rest = renderer.capturedPointsInRange(1, pointCount)
+            val rest = renderer.keptPointsInRange(1, pointCount)
             surface.append(rest)
         }
     }
@@ -165,7 +165,7 @@ class LiveStrokeController(
             newSurface
         )
         // Replay the in-progress stroke onto the new surface so nothing is lost.
-        replayTo(newSurface, livePointCount)
+        replayTo(newSurface, liveKeptPointCount)
         active = true
         startFrameLoop()
     }

@@ -69,7 +69,7 @@ const val MAX_TEXT_CHARS: Int = 4000
  * [PageFile.MAX_TEXT_BYTES] (20_000). */
 const val MAX_MATH_CHARS: Int = 1000
 
-/** Ramer–Douglas–Peucker simplification tolerance in page units (0.2 pt). */
+/** Incremental simplification tolerance in page units (0.2 pt). */
 const val SIMPLIFY_TOLERANCE_PT: Float = 0.2f
 
 /** Maximum chunk extent in page units (120 pt). */

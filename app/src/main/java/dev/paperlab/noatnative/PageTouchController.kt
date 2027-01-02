@@ -42,8 +42,8 @@ class PageTouchController(
     /** True when the current single-finger gesture began on the sheet (stroke or erase started). */
     private var active = false
 
-    /** Number of captured live points already handed to [liveSurface] this stroke. */
-    private var livePointCount = 0
+    /** Number of KEPT live points already handed to the live surface this stroke. The live surface renders the same kept stream used at commit, so this counts kept points, not raw MotionEvent points. */
+    private var liveKeptPointCount = 0
 
     /** Last captured PEN point (page units), used to record ACTION_CANCEL on gesture cancellation. */
     private var lastLiveX = 0f
@@ -98,7 +98,7 @@ class PageTouchController(
                     cancelCurrent(event.eventTime)
                     active = false
                     state = State.MULTI
-                    livePointCount = 0
+                    liveKeptPointCount = 0
                 }
                 // Re-baseline so the first two-finger move does not jump.
                 prevFocal = baseline(event)
@@ -164,11 +164,11 @@ class PageTouchController(
         } else {
             renderer.beginStroke(PointF(page.x, page.y), event.eventTime)
             // Feed the live surface: first point with its F1 speed-width byte.
-            val firstByte = (renderer as? CanvasStrokeRenderer)?.capturedPointsInRange(0, 1)?.firstOrNull()?.widthByte
+            val firstByte = (renderer as? CanvasStrokeRenderer)?.keptPointsInRange(0, 1)?.firstOrNull()?.widthByte
                 ?: SpeedWidth.BASE_BYTE
             liveController.beginStroke(page.x, page.y, firstByte)
             liveController.recordPoint(event.eventTime, page.x, page.y, MotionEvent.ACTION_DOWN)
-            livePointCount = 1
+            liveKeptPointCount = 1
             lastLiveX = page.x
             lastLiveY = page.y
             canvas.onLivePathChanged()
@@ -206,25 +206,27 @@ class PageTouchController(
                 canvas.previousEraserPoint = PointF(cp.x, cp.y)
             }
             Tool.PEN -> {
-                val start = livePointCount
+                val keptStart = liveKeptPointCount
                 for (i in 0 until event.historySize) {
                     val hp = pageOfHistorical(event, i)
                     renderer.addPoint(PointF(hp.x, hp.y), event.getHistoricalEventTime(i))
                     liveController.recordPoint(event.getHistoricalEventTime(i), hp.x, hp.y, MotionEvent.ACTION_MOVE)
-                    livePointCount++
                     lastLiveX = hp.x
                     lastLiveY = hp.y
                 }
                 val cp = pageOf(event, 0)
                 renderer.addPoint(PointF(cp.x, cp.y), event.eventTime)
                 liveController.recordPoint(event.eventTime, cp.x, cp.y, MotionEvent.ACTION_MOVE)
-                livePointCount++
                 lastLiveX = cp.x
                 lastLiveY = cp.y
-                // Feed the live surface only the newly captured segments.
-                val newPoints = (renderer as? CanvasStrokeRenderer)
-                    ?.capturedPointsInRange(start, livePointCount)
-                    ?: emptyList()
+                // Feed the live surface only the newly KEPT segments — the same
+                // stream the commit path builds from, so the stroke does not
+                // change shape on lift. Points rejected by simplification are
+                // not fed to the surface.
+                val canvasRenderer = renderer as? CanvasStrokeRenderer
+                val keptNow = canvasRenderer?.keptPointCount ?: keptStart
+                val newPoints = canvasRenderer?.keptPointsInRange(keptStart, keptNow) ?: emptyList()
+                liveKeptPointCount = keptNow
                 liveController.appendPoints(newPoints)
                 canvas.onLivePathChanged()
             }
@@ -254,18 +256,19 @@ class PageTouchController(
                 // uncommitted and uncancelled.
                 renderer.addPoint(PointF(page.x, page.y), event.eventTime)
                 liveController.recordPoint(event.eventTime, page.x, page.y, MotionEvent.ACTION_UP)
-                livePointCount++
                 lastLiveX = page.x
                 lastLiveY = page.y
-                // Feed the live surface the final up-point before committing so
-                // the stroke tail doesn't stop one segment short under the finger.
-                val finalPoints = (renderer as? CanvasStrokeRenderer)
-                    ?.capturedPointsInRange(livePointCount - 1, livePointCount)
-                    ?: emptyList()
+                // Feed the live surface the final ACTION_UP point exactly as the
+                // kept filter accepted it — remaining consistent with the committed
+                // stream (a sub-tolerance up-point is rejected by both).
+                val canvasRenderer = renderer as? CanvasStrokeRenderer
+                val keptNow = canvasRenderer?.keptPointCount ?: liveKeptPointCount
+                val finalPoints = canvasRenderer?.keptPointsInRange(liveKeptPointCount, keptNow) ?: emptyList()
+                liveKeptPointCount = keptNow
                 liveController.appendPoints(finalPoints)
                 renderer.commitStroke(event.eventTime)
                 liveController.commitStroke()
-                livePointCount = 0
+                liveKeptPointCount = 0
                 canvas.onLivePathChanged()
                 canvas.onHistoryChanged()
                 canvas.invalidate()
@@ -313,7 +316,7 @@ class PageTouchController(
             Tool.TEXT, Tool.MATH -> {} // nothing is in progress in the TEXT / MATH tool
         }
         liveController.cancelStroke()
-        livePointCount = 0
+        liveKeptPointCount = 0
         lastLiveX = 0f
         lastLiveY = 0f
         liveView.clearLiveStroke()
