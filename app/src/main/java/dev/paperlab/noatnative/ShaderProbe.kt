@@ -140,80 +140,87 @@ object ShaderProbe {
         val model = Build.MODEL.orEmpty()
         var supported = false
         var reason = "exception"
+        // Tracks a stale crash flag observed this process; the exception
+        // path must NOT clear it (the fail-safe stays armed).
+        var crashFlagSeen = false
         try {
-            if (sdkInt < ProbeDecision.MIN_API_FOR_AGSL) {
-                // Skip entirely: touch nothing, render nothing.
-                reason = "api"
-                Log.i(LOG_TAG, probeLogLine(sdkInt, manufacturer, model, supported = false, reason = reason))
-                return
-            }
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val key = currentKey(context)
-            val crashFlag = prefs.getBoolean(KEY_PROBE_RUNNING_FLAG, false)
-            val cachedResult = if (prefs.contains(KEY_PROBE_RESULT)) {
-                prefs.getBoolean(KEY_PROBE_RESULT, false)
+            if (sdkInt >= ProbeDecision.MIN_API_FOR_AGSL) {
+                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val key = currentKey(context)
+                val crashFlag = prefs.getBoolean(KEY_PROBE_RUNNING_FLAG, false)
+                crashFlagSeen = crashFlag
+                val cachedResult = if (prefs.contains(KEY_PROBE_RESULT)) {
+                    prefs.getBoolean(KEY_PROBE_RESULT, false)
+                } else {
+                    null
+                }
+                val cachedKey = prefs.getString(KEY_PROBE_KEY, null)
+                when (val decision = ProbeDecision.decide(sdkInt, cachedResult, cachedKey, key, crashFlag)) {
+                    is ProbeDecision.Unsupported -> {
+                        reason = decision.reason
+                        if (decision.reason == ProbeDecision.PROBE_CRASHED_REASON) {
+                            // A previous process died mid-probe: cache the failure
+                            // against the current key, but KEEP the flag set
+                            // (no retry).
+                            try {
+                                prefs.edit()
+                                    .putBoolean(KEY_PROBE_RESULT, false)
+                                    .putString(KEY_PROBE_KEY, key)
+                                    .commit()
+                            } catch (t: Throwable) {
+                                // Best effort; never propagate.
+                            }
+                        }
+                    }
+                    ProbeDecision.UseCached -> {
+                        supported = cachedResult == true
+                        reason = "cached"
+                        ShaderSupport.enabled = supported
+                    }
+                    ProbeDecision.ProbeNow -> {
+                        // Crash guard FIRST: if we die during render, the next
+                        // process sees the flag and refuses to retry.
+                        prefs.edit().putBoolean(KEY_PROBE_RUNNING_FLAG, true).commit()
+                        try {
+                            val outcome = renderProbe()
+                            supported = outcome.supported
+                            reason = outcome.reason
+                        } catch (t: Throwable) {
+                            supported = false
+                            reason = "exception"
+                        } finally {
+                            try {
+                                prefs.edit()
+                                    .putBoolean(KEY_PROBE_RUNNING_FLAG, false)
+                                    .putBoolean(KEY_PROBE_RESULT, supported)
+                                    .putString(KEY_PROBE_KEY, key)
+                                    .commit()
+                            } catch (t: Throwable) {
+                                // Preferences are best-effort here; never propagate.
+                            }
+                        }
+                        ShaderSupport.enabled = supported
+                    }
+                }
             } else {
-                null
-            }
-            val cachedKey = prefs.getString(KEY_PROBE_KEY, null)
-            when (val decision = ProbeDecision.decide(sdkInt, cachedResult, cachedKey, key, crashFlag)) {
-                is ProbeDecision.Unsupported -> {
-                    reason = decision.reason
-                    if (decision.reason == ProbeDecision.PROBE_CRASHED_REASON) {
-                        // A previous process died mid-probe: cache the failure
-                        // against the current key, but KEEP the flag set
-                        // (no retry).
-                        try {
-                            prefs.edit()
-                                .putBoolean(KEY_PROBE_RESULT, false)
-                                .putString(KEY_PROBE_KEY, key)
-                                .commit()
-                        } catch (t: Throwable) {
-                            // Best effort; never propagate.
-                        }
-                    }
-                }
-                ProbeDecision.UseCached -> {
-                    supported = cachedResult == true
-                    reason = "cached"
-                    ShaderSupport.enabled = supported
-                }
-                ProbeDecision.ProbeNow -> {
-                    // Crash guard FIRST: if we die during render, the next
-                    // process sees the flag and refuses to retry.
-                    prefs.edit().putBoolean(KEY_PROBE_RUNNING_FLAG, true).commit()
-                    try {
-                        val outcome = renderProbe()
-                        supported = outcome.supported
-                        reason = outcome.reason
-                    } catch (t: Throwable) {
-                        supported = false
-                        reason = "exception"
-                    } finally {
-                        try {
-                            prefs.edit()
-                                .putBoolean(KEY_PROBE_RUNNING_FLAG, false)
-                                .putBoolean(KEY_PROBE_RESULT, supported)
-                                .putString(KEY_PROBE_KEY, key)
-                                .commit()
-                        } catch (t: Throwable) {
-                            // Preferences are best-effort here; never propagate.
-                        }
-                    }
-                    ShaderSupport.enabled = supported
-                }
+                // Skip entirely: touch nothing, render nothing.
+                supported = false
+                reason = "api"
             }
         } catch (t: Throwable) {
             supported = false
             reason = "exception"
             ShaderSupport.enabled = false
             // Best effort: do not leave the crash guard armed on a path that
-            // never rendered anything.
-            try {
-                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit().putBoolean(KEY_PROBE_RUNNING_FLAG, false).commit()
-            } catch (inner: Throwable) {
-                // Ignore: nothing more we can do.
+            // never rendered anything — but keep it armed if it was already
+            // set when this process started (fail-safe, no retry).
+            if (!crashFlagSeen) {
+                try {
+                    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit().putBoolean(KEY_PROBE_RUNNING_FLAG, false).commit()
+                } catch (inner: Throwable) {
+                    // Ignore: nothing more we can do.
+                }
             }
         }
         Log.i(LOG_TAG, probeLogLine(sdkInt, manufacturer, model, supported, reason))
