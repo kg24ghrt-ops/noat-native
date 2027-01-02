@@ -52,6 +52,9 @@ class TextUnicodeRow @JvmOverloads constructor(
 
     init {
         setHorizontalScrollBarEnabled(false)
+        // Consume touches anywhere on the row (including the panel background
+        // between chips) so they never fall through to the page.
+        isClickable = true
         isFocusableInTouchMode = false
         // Surface-container strip behind the chips; the drawable resolves
         // ?attr/colorSurfaceContainer from the themed context.
@@ -71,9 +74,10 @@ class TextUnicodeRow @JvmOverloads constructor(
         addView(row)
     }
 
-    /** True when (x, y) falls inside the Unicode row bounds. */
+    /** True when (x, y) falls inside the row's own bounds; a GONE/INVISIBLE row never hits. */
     fun hits(x: Float, y: Float): Boolean =
-        x >= left && x <= right && y >= top && y <= bottom
+        visibility == View.VISIBLE && bottom > top && right > left &&
+            rectContains(x, y, left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
 
     private fun unicodeChip(char: String, label: String, onClick: (Chip) -> Unit): Chip {
         // Theme attribute colorOnSurface, resolved from the themed context.

@@ -48,6 +48,12 @@ class MathPaletteView @JvmOverloads constructor(
     private val buttonHeightPx: Int = (50f * density + 0.5f).toInt()
     private val rowHeightPx: Int = (56f * density + 0.5f).toInt()
 
+    init {
+        // Consume touches anywhere on the palette (including the panel
+        // background between buttons) so they never fall through to the page.
+        isClickable = true
+    }
+
     /** The currently selected category. */
     var currentCategory: MathPaletteCategory = MathPaletteCategory.NUMBERS
         private set
@@ -237,7 +243,8 @@ class MathPaletteView @JvmOverloads constructor(
         }
     }
 
-    /** True when (x, y) falls inside the palette bounds. */
+    /** True when (x, y) falls inside the palette's own bounds; a GONE/INVISIBLE palette never hits. */
     fun hits(x: Float, y: Float): Boolean =
-        x >= left && x <= right && y >= top && y <= bottom
+        visibility == View.VISIBLE && bottom > top && right > left &&
+            rectContains(x, y, left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
 }

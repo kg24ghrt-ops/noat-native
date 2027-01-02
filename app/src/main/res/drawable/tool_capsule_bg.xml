@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tool-row capsule: surface-container-highest rounded background behind the
+     segmented tool buttons. Theme attribute resolves from the themed context. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="?attr/colorSurfaceContainerHighest"/>
+    <corners android:radius="24dp"/>
+</shape>

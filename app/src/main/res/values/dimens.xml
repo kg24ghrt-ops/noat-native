@@ -5,7 +5,6 @@
     <dimen name="chrome_tool_row_height">48dp</dimen>
 
     <dimen name="chrome_button_touch_target">48dp</dimen>
-    <dimen name="chrome_button_icon_padding">12dp</dimen>
 
     <!-- Measurement overlay (page overlay, theme-independent). -->
     <dimen name="metrics_text_size">14sp</dimen>
