@@ -12,6 +12,7 @@ import android.media.ImageReader
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * On-device AGSL self-test, run once per process in the background.
@@ -38,9 +39,12 @@ import android.util.Log
  *   centre pixel (pixel 8,8) and compares it to the expected colour with
  *   [ColorMatch] (8/255 per-channel tolerance).
  * - The whole probe gives up after [TIMEOUT_MS] (2 s): timeout counts as
- *   unsupported with reason "timeout". The readback polls
- *   acquireLatestImage with a small sleep in a loop bounded by
- *   [TIMEOUT_MS].
+ *   unsupported with reason "timeout". The render runs on a short-lived
+ *   daemon worker thread joined with [TIMEOUT_MS] (the HardwareRenderer render
+ *   call is synchronous and unbounded), and the readback polls
+ *   acquireLatestImage with a small sleep in a loop also bounded by
+ *   [TIMEOUT_MS]. An abandoned worker never touches SharedPreferences, logs
+ *   or [ShaderSupport.enabled], so the decision stays exactly-once.
  * - The result is cached in SharedPreferences keyed by [cacheKey]
  *   (`Build.FINGERPRINT + ":" + versionCode`, longVersionCode on API 28+,
  *   versionCode otherwise); a cache hit with the same key skips the render
@@ -182,7 +186,7 @@ object ShaderProbe {
                         // process sees the flag and refuses to retry.
                         prefs.edit().putBoolean(KEY_PROBE_RUNNING_FLAG, true).commit()
                         try {
-                            val outcome = renderProbe()
+                            val outcome = renderProbeWithTimeout()
                             supported = outcome.supported
                             reason = outcome.reason
                         } catch (t: Throwable) {
@@ -241,6 +245,35 @@ object ShaderProbe {
             info.versionCode.toLong()
         }
         return cacheKey(fingerprint, versionCode)
+    }
+
+    /**
+     * Runs [renderProbe] on a short-lived daemon worker thread and waits at
+     * most [TIMEOUT_MS] for it. [HardwareRenderer] render calls are
+     * synchronous and cannot be interrupted, so a driver that hangs inside
+     * them would otherwise block the probe thread forever; after the deadline
+     * the worker is abandoned (it dies with the process) and the probe reports
+     * a timeout. The abandoned worker never writes SharedPreferences, never
+     * logs and never touches [ShaderSupport.enabled], so the probe outcome —
+     * prefs and the single log line — is decided exactly once by the caller.
+     */
+    private fun renderProbeWithTimeout(): ProbeOutcome {
+        val holder = AtomicReference<ProbeOutcome?>()
+        Thread({
+            holder.set(
+                try {
+                    renderProbe()
+                } catch (t: Throwable) {
+                    ProbeOutcome(false, "exception")
+                }
+            )
+        }, "agsl-probe-render").apply { isDaemon = true }.start()
+        // Join is bounded; a hung worker returns control after the deadline.
+        val deadline = SystemClock.uptimeMillis() + TIMEOUT_MS
+        while (holder.get() == null && SystemClock.uptimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        return holder.get() ?: ProbeOutcome(false, "timeout")
     }
 
     /**
