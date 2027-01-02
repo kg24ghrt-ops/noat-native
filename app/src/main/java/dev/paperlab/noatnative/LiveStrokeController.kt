@@ -165,6 +165,11 @@ class LiveStrokeController(
         _surface = null // force recreation via [surface] getter
         val newSurface = createSurface(sdkInt, true, context)
         liveView.visibility = View.VISIBLE
+        // The legacy view draws only what setLivePath holds; during the
+        // front-buffer stroke it was hidden and left with a stale (empty)
+        // path. Point it at the in-progress path and redraw, so the replay
+        // below actually renders instead of invalidating an empty view.
+        liveView.setLivePath(renderer.inProgressPath)
         liveView.invalidate()
         _surface = newSurface
         // The legacy surface won't fail again: detach the failure callback before
