@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.15.0 (2027-01-02) — AGSL ink grain + paper grain, gated by an on-device self-test
+
+### Added
+- **AGSL ink grain + paper grain (hardware canvas only).** Committed strokes
+  and the paper fill render with a subtle runtime shader grain on devices
+  where the on-device self-test passes. Ink stays black on cream paper in
+  every theme. Grain is computed in page-space local coordinates with a
+  constant seed, so both grains stick to the page while zooming and panning.
+  Ink grain strength ≈ 0.15 (alpha multiplied by `mix(1.0, grain, strength)`);
+  paper grain strength ≈ 0.04 (very low contrast, paper fill only).
+- **`ShaderProbe` (once per process, background thread, never blocks the UI).**
+  Skips on SDK < 33; crash-guards via the `agsl_probe_running` SharedPreferences
+  flag (commit() before probing, cleared after; a flag set at start means the
+  previous run crashed — unsupported, no retry); renders a tiny RuntimeShader
+  through RenderNode + HardwareRenderer into a 16×16 ImageReader and compares the
+  centre pixel against the expected colour (8/255 per-channel tolerance,
+  `ColorMatch`); 2 s timeout; caches the result keyed by `Build.FINGERPRINT` +
+  `versionCode`; sets `ShaderSupport.enabled`; logs exactly one line
+  (`NoatAGSL sdk=.. device=.. result=.. reason=..`).
+- **`ShaderSupport`** — process-wide `@Volatile enabled` switch; any shader
+  exception at draw time disables shaders for the rest of the process and the
+  draw falls back to the plain paint immediately.
+- **`InkShaders`** — process-wide shared paints backed by `RuntimeShader`
+  (created once per process, reused, constant seeds; nothing allocates per
+  frame). One shared paint for all finished strokes.
+- **`ShaderDecision.ENABLE_SHADERS`** — const kill switch (default true).
+
+### Changed
+- `PageContent.drawContent` takes `useShaders`: the on-screen hardware canvas
+  passes `canvas.isHardwareAccelerated`; PNG export / gallery save (software
+  Bitmap canvas) passes `false` and looks exactly like 1.14.1. The software
+  canvas can never receive a RuntimeShader. The live front-buffer stroke path is
+  unchanged (plain paint); grain appears at commit and is subtle enough that
+  lift is not jarring.
+- `versionCode` 30, `versionName` 1.15.0.
+
+### Files
+- `PageView.kt` split (`PageViewTransform.kt`) and `CanvasStrokeRenderer.kt`
+  split (`CanvasStrokeSnapshot.kt`) to stay under the 400-line cap; KDocs
+  intact. No bitmap caches; retained geometry only.
+
 ## 1.14.1 (2026-12-31) — Low-latency ink: review fixes
 
 ### Fixed
