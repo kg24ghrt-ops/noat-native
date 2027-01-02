@@ -94,7 +94,9 @@ class MathEngine {
             // happen ("x" is always valid), so swallow defensively.
             try {
                 TeXFormula("x")
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
+                // Swallow defensively: warm-up must never crash the caller. On failure
+                // isReady still flips and items fall back to plain source text.
             }
             // Paint a representative formula onto a scratch bitmap to load the
             // font glyphs and exercise the TeXIcon -> AndroidGraphics2D paint
@@ -114,7 +116,9 @@ class MathEngine {
                 } finally {
                     bitmap.recycle()
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
+                // Swallow defensively: isReady still flips; callers build fallback
+                // plain-text layouts, so math degrades gracefully instead of crashing.
             }
             mainHandler.post {
                 isReady = true
@@ -143,9 +147,9 @@ class MathEngine {
             val depth = icon.getTrueIconDepth()
             val height = icon.getTrueIconHeight() - depth
             MathLayout(width, height, depth, icon, insets)
-        } catch (_: Exception) {
-            // Invalid LaTeX: the caller builds a fallback MathLayout so the
-            // item keeps real bounds and draws as plain source text.
+        } catch (_: Throwable) {
+            // Invalid LaTeX (or any engine fault): the caller builds a fallback
+            // MathLayout so the item keeps real bounds and draws as plain source text.
             null
         }
     }
@@ -161,6 +165,16 @@ class MathEngine {
      * just like to any other page-space drawing.
      */
     fun draw(canvas: Canvas, layout: MathLayout, x: Float, baselineY: Float) {
+        try {
+            drawInner(canvas, layout, x, baselineY)
+        } catch (_: Throwable) {
+            // Never rethrow into the page draw path: math stays a no-op for this
+            // item rather than crashing rendering. Layout fallbacks already handle
+            // invalid formulas; this guards engine faults at paint time.
+        }
+    }
+
+    private fun drawInner(canvas: Canvas, layout: MathLayout, x: Float, baselineY: Float) {
         val icon = layout.icon ?: return
         val insets = layout.insets
         val left: Float = (insets?.left ?: 0).toFloat()

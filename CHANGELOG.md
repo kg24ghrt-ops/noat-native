@@ -56,6 +56,34 @@
   input (parse failure, >2nd degree, >1 unknown) reports a clear message
   instead of crashing. No new dependencies; no bitmap caches.
 
+### Fixed in the same PR (post-review rounds)
+- **Calculation backend hardened.**
+  - Pole crossings are rejected in the numeric solver: brackets touching a
+    pole are dropped before refining (e.g. `tan(x) = 0` now yields only the
+    multiples of pi, `1/x = 0` correctly reports "No real roots of f(x) = 0
+    found in [-100, 100]"), and refined roots whose residual exceeds
+    1e-6 of the bracket-endpoint scale are discarded. Non-polynomial
+    equations whose result is undefined now report the exact problem instead
+    of bogus numbers.
+  - Polynomial equations of any degree: x^k is factored out first (root 0
+    with multiplicity k), rational roots are extracted with the
+    rational-root theorem using exact rational arithmetic (each shown as an
+    exact step), and the numerical solver runs only on what remains. All
+    numerical roots are polished with up to 5 Newton steps; near-imaginary
+    parts are snapped to zero; repeated roots are shown once with their
+    multiplicity ("x = 1 (multiplicity 3)"). `(x-1)^3 = 0`, `x^3 = 0`,
+    `(x^2+1)^2 = 0` and arbitrary-degree polynomials now solve exactly and
+    completely.
+  - The math engine never rethrows into the page draw path: every library
+    call site catches Throwable; a failed formula paints nothing for that
+    item (or its plain-text fallback) instead of crashing rendering.
+  - The worked-steps dialog emphasizes the final answer (bold ANSWER
+    label); invalid formulas report the exact parse error ("Invalid
+    formula: <reason>").
+  - Arbitrary typed input is no longer limited to the palette subset;
+    `\sin 2x` parses as `\sin(2x)` and `\frac{a}{b}x`-style implicit
+    multiplication works as expected.
+
 ## 1.15.2 (2027-01-02) — fix: tool-row taps intercepted by the page (no visual change)
 
 ### Fixed

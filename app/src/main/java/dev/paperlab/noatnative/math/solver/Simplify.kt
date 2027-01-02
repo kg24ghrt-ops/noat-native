@@ -41,14 +41,13 @@ object Simplify {
         if (isOne(r)) return l
         if (l is Expr.Num && r is Expr.Num) return Expr.Num(l.value * r.value)
 
-        // Flatten products, tracking numeric coefficient and sign.
+        // Flatten products, tracking the numeric coefficient (sign included).
         var coeff = Rational.ONE
-        var sign = 1
         val factors = mutableListOf<Expr>()
         fun add(t: Expr) {
             when (t) {
                 is Expr.Num -> coeff *= t.value
-                is Expr.Neg -> { sign = -sign; add(t.inner) }
+                is Expr.Neg -> { coeff = coeff * Rational.of(-1); add(t.inner) }
                 is Expr.Mul -> { add(t.left); add(t.right) }
                 else -> factors += t
             }
@@ -83,8 +82,8 @@ object Simplify {
             absCoeff.isOne -> rest
             else -> Expr.Mul(Expr.Num(absCoeff), rest)
         }
-        if (sign < 0 || coeff.signum < 0) result = Expr.Neg(result)
-        return if (sign == 0) Expr.ZERO else result
+        if (coeff.signum < 0) result = Expr.Neg(result)
+        return result
     }
 
     private fun foldDiv(l: Expr, r: Expr): Expr {

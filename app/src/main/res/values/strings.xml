@@ -27,5 +27,5 @@
     <string name="steps_copy">Copy steps</string>
     <string name="steps_insert">Insert answer</string>
     <string name="steps_copied">Steps copied</string>
-    <string name="steps_unsupported">Could not work out steps for this input (only linear/quadratic equations, numeric evaluation and symbolic differentiation are supported).</string>
+    <string name="steps_unsupported">Could not work out steps for this input (equations in one unknown, numeric evaluation and symbolic differentiation are supported).</string>
 </resources>

@@ -71,7 +71,7 @@ object Solve {
                 val x = negB / a
                 steps += Step(
                     "Divide both sides by the coefficient of ${variable}",
-                    "${variable} = \\frac{${negB.toLatex()}}{${a.toLatex()}}"
+                    "${variable} = \\frac{${negB.toLatex()}}{${a.toLatex()}}${if (x.isInteger) " = ${x.toLatex()}" else ""}"
                 )
                 if (!x.isInteger) {
                     steps += Step("Reduce the fraction to lowest terms", "${variable} = ${x.toLatex()}")
@@ -159,7 +159,8 @@ object Solve {
         }
     }
 
-    /** Polynomial equations of any degree: exact for 1 and 2 (handled above), Laguerre's method for higher degrees. */
+    /** Polynomial equations of any degree: exact-rational pre-processing (x^k factoring and the
+     * rational-root theorem), then the numerical solver (Laguerre) only on what remains. */
     private fun solvePolynomialGeneral(trimmed: List<Rational>, variable: String, steps: MutableList<Step>): Solution {
         val degree = trimmed.size - 1
         val poly = buildPolynomialExpr(trimmed, variable)
@@ -167,34 +168,69 @@ object Solve {
             "Expand and combine like terms",
             "${exprLatex(poly)} = 0"
         )
-        steps += Step(
-            "This is a polynomial equation of degree $degree; find all roots with Laguerre's method (Apache Commons Math)",
-            "${exprLatex(poly)} = 0"
-        )
-        val roots = NumericEngine.solvePolynomialAll(trimmed)
-        if (roots.isEmpty()) {
-            return Solution(Kind.UNSUPPORTED, emptyList(), "", "Could not solve this polynomial equation.")
+        // (a) factor out x^k for zero low-order coefficients — root 0 with multiplicity k
+        val (zeroPower, withoutZero) = PolynomialRoots.factorXPowers(trimmed)
+        if (zeroPower > 0) {
+            steps += Step(
+                "Factor out ${variable}^{$zeroPower}",
+                "${variable} = 0 (multiplicity $zeroPower) is a root"
+            )
         }
-        val realCount = roots.count { kotlin.math.abs(it.second) < 1e-9 }
-        val complexCount = roots.size - realCount
-        val rootsLatex = roots.joinToString(", ") { (a, b) ->
-            "$variable = ${NumericEngine.complexLatex(variable, a, b)}"
+        // (b) exact rational roots with the rational-root theorem, deflating as we go
+        val rationalRoots = PolynomialRoots.rationalRoots(withoutZero)
+        var remaining = rationalRoots.fold(withoutZero) { acc, (r, m) -> PolynomialRoots.deflate(acc, r, m) }
+        for ((r, m) in rationalRoots) {
+            steps += Step(
+                "Try a rational root of the factors of the constant and leading coefficients: $variable = ${r.toLatex()} works",
+                "$variable = ${r.toLatex()} is a root${if (m > 1) " (multiplicity $m)" else ""}"
+            )
         }
+        // (c) numerical solver (Laguerre) on what remains
+        var numericRoots: List<Pair<Double, Double>> = emptyList()
+        if (remaining.size - 1 >= 1) {
+            steps += Step(
+                "Find all roots with a numerical solver",
+                "${exprLatex(buildPolynomialExpr(remaining, variable))} = 0"
+            )
+            numericRoots = PolynomialRoots.snap(PolynomialRoots.newtonPolish(remaining, NumericEngine.solvePolynomialAll(remaining)))
+        }
+        val grouped = PolynomialRoots.groupMultiplicity(numericRoots)
+        val parts = mutableListOf<String>()
+        fun part(root: Pair<Double, Double>, mult: Int): String {
+            val suffix = if (mult > 1) " (multiplicity $mult)" else ""
+            return "$variable = ${NumericEngine.complexLatex(variable, root.first, root.second)}$suffix"
+        }
+        if (zeroPower > 0) {
+            parts += "$variable = 0${if (zeroPower > 1) " (multiplicity $zeroPower)" else ""}"
+        }
+        for ((r, m) in rationalRoots) {
+            parts += "$variable = ${r.toLatex()}${if (m > 1) " (multiplicity $m)" else ""}"
+        }
+        for ((root, m) in grouped) {
+            parts += part(root, m)
+        }
+        val realRootsCount = (if (zeroPower > 0) zeroPower else 0) + rationalRoots.sumOf { it.second } +
+            grouped.filter { it.first.second == 0.0 }.sumOf { it.second }
+        val complexRootsCount = grouped.filter { it.first.second != 0.0 }.sumOf { it.second }
+        val rootsLatex = parts.joinToString(", ")
         steps += Step(
-            "The solver returns ${roots.size} roots ($realCount real, $complexCount complex)",
+            "The solver returns ${parts.size} distinct roots ($realRootsCount real, $complexRootsCount complex)",
             rootsLatex
         )
+        if (parts.isEmpty()) {
+            return Solution(Kind.UNSUPPORTED, emptyList(), "", "Could not solve this polynomial equation.")
+        }
         return Solution(Kind.SOLVE_POLYNOMIAL, steps, rootsLatex, "")
     }
 
     /** f(x) = 0 with a transcendental f: Brent's method with bracket scanning. */
     private fun solveNumeric(combined: Expr, variable: String, steps: MutableList<Step>): Solution {
         steps += Step(
-            "This is not a polynomial in $variable; move everything to one side",
+            "Not a polynomial in $variable; move everything to one side",
             "f($variable) = ${exprLatex(combined)} = 0"
         )
         steps += Step(
-            "Solve f($variable) = 0 numerically with Brent's method (Apache Commons Math), scanning [-100, 100]",
+            "Solve numerically by scanning for sign changes and refining",
             "f($variable) = 0"
         )
         val f: (Double) -> Double = { x -> NumericEngine.evaluateAt(combined, variable, x) }
@@ -212,7 +248,7 @@ object Solve {
                 Double.NaN
             }
             steps += Step(
-                "Brent's method converges to ${variable} ≈ ${NumericEngine.trimDouble(r)} (verified: f(${NumericEngine.trimDouble(r)}) ≈ ${NumericEngine.trimDouble(residual)})",
+                "Refine the bracket: ${variable} ≈ ${NumericEngine.trimDouble(r)} (residual ≈ ${NumericEngine.trimDouble(residual)})",
                 "$variable \\approx ${NumericEngine.trimDouble(r)}"
             )
         }

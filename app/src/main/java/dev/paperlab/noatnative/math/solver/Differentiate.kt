@@ -65,9 +65,12 @@ object Differentiate {
                     // Power rule with chain factor for a non-constant base: (u^n)' = n·u^{n-1}·u'
                     val inner = diff(base, v, steps, depth + 1)
                     if (baseHasVar) {
+                        val reducedExp = Simplify.simplify(Expr.Sub(exp, Expr.ONE))
+                        val middle = "${exprLatex(exp)} ${exprLatex(base)}^{${exprLatex(reducedExp)}}"
+                        val rule = "$middle${if (inner is Expr.Num && inner.value.isOne) "" else " \\cdot ${exprLatex(inner)}"}"
                         steps += Step(
                             "Apply the power rule: d/d$v (${exprLatex(base)}^{${exprLatex(exp)}}) = ${exprLatex(exp)} · ${exprLatex(base)}^{${exprLatex(exp)} - 1} · (${exprLatex(base)})'",
-                            "${exprLatex(exp)} ${exprLatex(base)}^{${exprLatex(exp)} - 1} \\cdot ${exprLatex(inner)}"
+                            rule
                         )
                     }
                     return Expr.Mul(Expr.Mul(exp, Expr.Pow(base, Expr.Sub(exp, Expr.ONE))), inner)

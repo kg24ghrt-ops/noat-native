@@ -76,7 +76,7 @@ object StepSolver {
                 else -> return Solution(Kind.UNSUPPORTED, emptyList(), "", "Equations with more than one '=' are not supported.")
             }
         } catch (e: ArithmeticException) {
-            return Solution(Kind.UNSUPPORTED, emptyList(), "", "Division by zero.")
+            return Solution(Kind.UNSUPPORTED, emptyList(), "", "The expression cannot be evaluated exactly (division by zero or unsupported operation).")
         } catch (e: Exception) {
             return Solution(Kind.UNSUPPORTED, emptyList(), "", e.message ?: "Unsupported input.")
         }
@@ -102,12 +102,7 @@ object StepSolver {
     private fun differentiate(body: String, variable: String): Solution {
         val e = parse(body)
             ?: return Solution(Kind.UNSUPPORTED, emptyList(), "", "Invalid formula to differentiate: ${lastParseError.ifEmpty { "the function could not be parsed." }}")
-        if (freeSymbols(e).size > 1 || (freeSymbols(e).isNotEmpty() && variable !in freeSymbols(e))) {
-            val extra = freeSymbols(e) - variable
-            if (extra.isNotEmpty()) {
-                return Solution(Kind.UNSUPPORTED, emptyList(), "", "Differentiation only supports the variable $variable.")
-            }
-        }
+        // Other symbols are treated as constants (standard convention); d/dx(y) = 0.
         return try {
             val (raw, ruleSteps) = Differentiate.derivative(e, variable)
             val simplified = Simplify.combineLikeTerms(raw)
@@ -202,13 +197,7 @@ object StepSolver {
     private fun evaluate(e: Expr): Solution {
         if (containsNonRational(e)) {
             // π, e or transcendental functions: evaluate approximately.
-            return try {
-                val value = approx(e)
-                val steps = listOf(Step("Substitute constants and evaluate numerically", "\\approx ${trimDecimal(value)}"))
-                Solution(Kind.EVALUATE, steps, "\\approx ${trimDecimal(value)}", "")
-            } catch (ex: Exception) {
-                Solution(Kind.UNSUPPORTED, emptyList(), "", "Could not evaluate this expression.")
-            }
+            return approximate(e)
         }
         val steps = mutableListOf<Step>()
         return try {
@@ -218,7 +207,26 @@ object StepSolver {
             }
             Solution(Kind.EVALUATE, steps, result.toLatex(), "")
         } catch (ex: ArithmeticException) {
-            Solution(Kind.UNSUPPORTED, emptyList(), "", "Division by zero.")
+            if (ex.message == "division by zero") {
+                Solution(Kind.UNSUPPORTED, emptyList(), "", "Division by zero.")
+            } else {
+                // Not exactly computable (irrational roots, fractional powers):
+                // fall back to approximate evaluation instead of failing outright.
+                approximate(e)
+            }
+        }
+    }
+
+    private fun approximate(e: Expr): Solution {
+        return try {
+            val value = approx(e)
+            if (value.isNaN() || value.isInfinite()) {
+                Solution(Kind.UNSUPPORTED, emptyList(), "", "The expression evaluates to an undefined value.")
+            } else {
+                Solution(Kind.EVALUATE, listOf(Step("Evaluate numerically", "\\approx ${trimDecimal(value)}")), "\\approx ${trimDecimal(value)}", "")
+            }
+        } catch (ex: Exception) {
+            Solution(Kind.UNSUPPORTED, emptyList(), "", "Could not evaluate this expression.")
         }
     }
 

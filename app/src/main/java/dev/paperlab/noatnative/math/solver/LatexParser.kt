@@ -54,7 +54,7 @@ internal class LatexParser private constructor(private val tokens: List<Tok>) {
                     when {
                         cmd == "\\cdot" || cmd == "\\times" -> { next(); acc = Expr.Mul(acc, parseUnary()) }
                         cmd == "\\div" -> { next(); acc = Expr.Div(acc, parseUnary()) }
-                        else -> throw ParseException("unexpected command '$cmd'")
+                        else -> acc = Expr.Mul(acc, parseUnary()) // \frac, \sqrt, functions as implicit factors
                     }
                 }
                 else -> {
@@ -174,7 +174,13 @@ internal class LatexParser private constructor(private val tokens: List<Tok>) {
                 val arg = if (peek().kind == TokKind.LPAREN) {
                     next(); val e = parseExpr(); expect(TokKind.RPAREN, "')'"); e
                 } else {
-                    parseUnary() // allows \sin x and \sin 2x (applies to the immediate factor)
+                    var a = parseUnary()
+                    // \sin 2x parses as \sin(2x): a number bound to the immediate factor
+                    // extends the argument; a symbol argument stands alone (\sin x = sin(x)).
+                    while (a is Expr.Num && canStartFactor(peek().kind)) {
+                        a = Expr.Mul(a, parseUnary())
+                    }
+                    a
                 }
                 Expr.Func(cmd, arg)
             }

@@ -12,7 +12,7 @@ class SolverGeneralTest {
         val s = StepSolver.solve("x^{3} - 8 = 0")
         assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
         assertTrue(s.resultLatex.contains("x = 2"))
-        assertTrue(s.steps.any { it.description.contains("Laguerre") })
+        assertTrue(s.steps.any { it.description.contains("numerical solver") })
     }
 
     @Test
@@ -47,7 +47,7 @@ class SolverGeneralTest {
         assertEquals(Kind.SOLVE_NUMERIC, s.kind)
         // Dottie number ≈ 0.739085
         assertTrue(s.resultLatex.contains("0.739085"))
-        assertTrue(s.steps.any { it.description.contains("Brent") })
+        assertTrue(s.steps.any { it.description.contains("sign changes") })
         assertTrue(s.steps.none { it.description.contains("verified") && it.description.contains("NaN") })
     }
 
@@ -91,5 +91,89 @@ class SolverGeneralTest {
         assertEquals(Kind.UNSUPPORTED, StepSolver.solve("x^^").kind)
         assertEquals(Kind.UNSUPPORTED, StepSolver.solve("\\sin(").kind)
         assertEquals(Kind.UNSUPPORTED, StepSolver.solve("()").kind)
+    }
+
+    private fun rootSet(s: Solution): Set<String> =
+        s.resultLatex.split(", ").map { it.trim() }.toSet()
+
+    @Test
+    fun `x cubed equals zero is one root with multiplicity`() {
+        val s = StepSolver.solve("x^{3} = 0")
+        assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
+        assertEquals(setOf("x = 0 (multiplicity 3)"), rootSet(s))
+    }
+
+    @Test
+    fun `x minus one cubed equals zero`() {
+        val s = StepSolver.solve("(x - 1)^{3} = 0")
+        assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
+        assertEquals(setOf("x = 1 (multiplicity 3)"), rootSet(s))
+    }
+
+    @Test
+    fun `x squared plus one squared equals zero`() {
+        val s = StepSolver.solve("(x^{2} + 1)^{2} = 0")
+        assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
+        assertEquals(setOf("x = i (multiplicity 2)", "x = -i (multiplicity 2)"), rootSet(s))
+    }
+
+    @Test
+    fun `cubic x cubed minus eight exact root set`() {
+        val s = StepSolver.solve("x^{3} - 8 = 0")
+        assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
+        assertEquals(
+            setOf("x = 2", "x = -1 - 1.732051i", "x = -1 + 1.732051i"),
+            rootSet(s)
+        )
+    }
+
+    @Test
+    fun `quartic with four integer roots exact root set`() {
+        val s = StepSolver.solve("x^{4} - 10x^{3} + 35x^{2} - 50x + 24 = 0")
+        assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
+        assertEquals(setOf("x = 1", "x = 2", "x = 3", "x = 4"), rootSet(s))
+    }
+
+    @Test
+    fun `x to the fifth minus one exact root set`() {
+        val s = StepSolver.solve("x^{5} - 1 = 0")
+        assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
+        assertEquals(
+            setOf(
+                "x = 1",
+                "x = 0.309017 - 0.951057i",
+                "x = 0.309017 + 0.951057i",
+                "x = -0.809017 - 0.587785i",
+                "x = -0.809017 + 0.587785i"
+            ),
+            rootSet(s)
+        )
+    }
+
+    @Test
+    fun `tan x equals zero yields only multiples of pi`() {
+        val s = StepSolver.solve("\\tan(x) = 0")
+        assertEquals(Kind.SOLVE_NUMERIC, s.kind)
+        // No root should be a pole (pi/2 + k*pi); poles must be rejected as non-roots.
+        assertTrue(!s.resultLatex.contains("1.570796"))
+        assertTrue(!s.resultLatex.contains("4.712389"))
+        // And roots that are multiples of pi should be present (0, pi, ...).
+        assertTrue(s.resultLatex.contains("x \\approx 0"))
+        assertTrue(s.resultLatex.contains("x \\approx 3.141593"))
+    }
+
+    @Test
+    fun `one over x equals zero reports no real roots`() {
+        val s = StepSolver.solve("\\frac{1}{x} = 0")
+        assertEquals(Kind.UNSUPPORTED, s.kind)
+        assertTrue(s.message.contains("No real roots", ignoreCase = true))
+    }
+
+    @Test
+    fun `rational root theorem finds exact quadratic roots after deflation`() {
+        val s = StepSolver.solve("x^{3} - 6x^{2} + 11x - 6 = 0")
+        assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
+        assertEquals(setOf("x = 1", "x = 2", "x = 3"), rootSet(s))
+        assertTrue(s.steps.any { it.latex.contains("is a root") })
     }
 }

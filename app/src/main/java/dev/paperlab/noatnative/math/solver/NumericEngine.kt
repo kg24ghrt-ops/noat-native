@@ -87,9 +87,17 @@ object NumericEngine {
             val x = lo + (hi - lo) * i / samples
             val y = safe(f, x)
             if (y == 0.0) add(x)
-            else if (!prevY.isNaN() && !y.isNaN() && prevY * y < 0) {
+            else if (!prevY.isNaN() && !y.isNaN() && prevY * y < 0 && prevY.isFinite() && y.isFinite()) {
+                // Brackets touching a (non-finite) pole are dropped before refining:
+                // the sign change is the pole, not a root.
+                val bracketScale = kotlin.math.max(1.0, maxOf(kotlin.math.abs(prevY), kotlin.math.abs(y)))
                 try {
-                    add(solver.solve(500, { t: Double -> f(t) }, prevX, x))
+                    val r = solver.solve(500, { t: Double -> f(t) }, prevX, x)
+                    // Reject pole crossings: a genuine root has |f(r)| tiny relative to
+                    // the bracket endpoints; a pole crossing "converges" onto the pole
+                    // with |f(r)| still huge.
+                    val residual = kotlin.math.abs(safe(f, r))
+                    if (residual <= 1e-6 * bracketScale) add(r)
                 } catch (_: Exception) {
                     // No convergence in this bracket; skip.
                 }
