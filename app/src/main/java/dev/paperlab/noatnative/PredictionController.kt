@@ -9,9 +9,12 @@ import androidx.input.motionprediction.MotionEventPredictor
  *
  * Feeds every captured point (page-space x, y + event timestamp + action) to the
  * predictor, calls predict() once per frame, and hands the predicted tail to
- * the live surface via [LiveStrokeSurface.setPredicted]. Predicted points are
+ * the active rendering surface via [LiveStrokeSurface.setPredicted]. Predicted points are
  * never stored in the stroke — they exist only for the current frame's front
  * buffer draw.
+ *
+ * The surface is provided at construction and can be rebound via [bindSurface] when the
+ * active rendering surface is created lazily or replaced after a fallback.
  *
  * The complete MotionEvent lifecycle is recorded: ACTION_DOWN on stroke start,
  * ACTION_MOVE for movement, ACTION_UP on release, and ACTION_CANCEL on
@@ -29,6 +32,8 @@ class PredictionController(
     private val surface: LiveStrokeSurface
 ) {
     private var active = false
+    /** The active rendering surface predictions are drawn to. Rebindable after surface replacement. */
+    private var drawSurface: LiveStrokeSurface = surface
 
     companion object {
         /** Kill switch for prediction. When false, prediction is entirely off. */
@@ -52,15 +57,22 @@ class PredictionController(
         engine.record(eventTimeMs, x, y, action)
     }
 
-    /** Call once per frame: predict the tail and hand it to the surface. */
+    /** Call once per frame: predict the tail and hand it to the active rendering surface. */
     fun predictOncePerFrame() {
         if (!ENABLE_PREDICTION || !active) return
         // Prediction drawing is front-buffer only: LegacyLiveSurface.setPredicted is a
         // no-op, so skip the (potentially native-backed) predictor work entirely after
         // a fallback to legacy. Avoids wasted predictor cycles every frame.
-        if (surface is LegacyLiveSurface) return
+        if (drawSurface is LegacyLiveSurface) return
         val tail = engine.predict()
-        surface.setPredicted(tail)
+        drawSurface.setPredicted(tail)
+    }
+
+    /** Rebinds the rendering surface predictions are drawn to. Call after the active
+     *  surface is created or replaced (e.g. lazily on first stroke, or after a fallback
+     *  to legacy). Keeps one controller instance and avoids stale surface references. */
+    fun bindSurface(surface: LiveStrokeSurface) {
+        drawSurface = surface
     }
 
     /** Ends prediction for the current stroke and releases the predictor. */

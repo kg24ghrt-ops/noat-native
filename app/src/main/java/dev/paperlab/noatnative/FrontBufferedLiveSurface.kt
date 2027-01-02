@@ -118,9 +118,12 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
             val last = capturedPoints.size
             val first = prevSize.coerceAtLeast(0).coerceAtMost(last)
             // New captured points invalidate any predicted tail (which must connect
-            // from the last captured point).
+            // from the last captured point). The previously rendered predicted pixels
+            // are cleared on the next render callback before new captured content is
+            // drawn, so old predicted geometry never lingers as ghosts.
             predicted = null
-            tailScreenBounds = null
+            // NOTE: keep tailScreenBounds so the render thread can clear the old tail
+            // region before discarding it. Nulling it here would leave ghost pixels.
         }
         view.renderFrontBufferedLayer()
     }
@@ -197,6 +200,17 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
                     drawFullOutline(canvas, provider)
                     lastDrawnCount = capturedPoints.size
                 } else {
+                    // Clear any stale predicted-tail region before redrawing captured
+                    // content so old predicted pixels don't linger as ghosts. The
+                    // captured stroke's cap at the connection point redraws over the
+                    // cleared area. Only the tail region is cleared; historical
+                    // captured sections remain visible.
+                    if (predicted == null) {
+                        tailScreenBounds?.let { bounds ->
+                            canvas.drawRect(bounds, tailClearPaint)
+                        }
+                        tailScreenBounds = null
+                    }
                     drawIncremental(canvas, provider)
                 }
 
@@ -268,7 +282,9 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
         lastDrawnCount = size
     }
 
-    /** Draws the predicted tail, clearing only the previous tail's screen region. */
+    /** Draws the predicted tail using the same outline geometry as committed strokes
+     *  ([StrokeBuilder.buildOutlinePath]), so a predicted segment transitions smoothly
+     *  into captured geometry. Clears only the previous tail's screen region. */
     private fun drawPredictedTail(canvas: Canvas, provider: TransformProvider) {
         val tail = predicted ?: return
         if (tail.isEmpty()) return
@@ -282,22 +298,39 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
         tailScreenBounds = null
 
         val total = capturedPoints.size
-        // Connect from the last captured point into the predicted tail.
-        var prev: LivePoint? = if (total > 0) capturedPoints[total - 1] else null
-        var minX = Float.MAX_VALUE
-        var minY = Float.MAX_VALUE
-        var maxX = Float.MIN_VALUE
-        var maxY = Float.MIN_VALUE
-
+        // Build the tail geometry from the last captured point (if any) plus the
+        // predicted points, using the same builder as committed strokes so the
+        // predicted tail transitions smoothly into captured geometry.
+        val pts = ArrayList<PointF>()
+        val widths = ArrayList<Int>()
+        val tailStart = if (total > 0) capturedPoints[total - 1] else null
+        if (tailStart != null) {
+            pts.add(PointF(tailStart.x, tailStart.y))
+            widths.add(tailStart.widthByte)
+        }
         for (p in tail) {
-            if (prev != null) {
-                LiveStrokeDrawer.drawSegment(
-                    canvas, prev.x, prev.y, p.x, p.y,
-                    prev.widthByte, p.widthByte, provider
-                )
-            }
-            // Track the screen-space bounds of this tail point (incl. half width)
-            // so the next frame can clear exactly this region.
+            pts.add(PointF(p.x, p.y))
+            widths.add(p.widthByte)
+        }
+
+        val path = StrokeBuilder.buildOutlinePath(pts, widths)
+        if (!path.isEmpty) {
+            // Apply the page->screen transform so the outline draws in screen space.
+            canvas.save()
+            canvas.translate(provider.tx, provider.ty)
+            canvas.scale(provider.scale, provider.scale)
+            canvas.drawPath(path, LiveStrokeDrawer.paint)
+            canvas.restore()
+        }
+
+        // Track the screen-space bounds of the drawn tail (incl. half width)
+        // so the next frame can clear exactly this region.
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        val points = if (tailStart != null) listOf(tailStart) + tail else tail
+        for (p in points) {
             val sx = LiveStrokeDrawer.toScreenX(p.x, provider)
             val sy = LiveStrokeDrawer.toScreenY(p.y, provider)
             val h = LiveStrokeDrawer.halfWidth(p.widthByte) * provider.scale
@@ -305,9 +338,7 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
             minY = kotlin.math.min(minY, sy - h)
             maxX = kotlin.math.max(maxX, sx + h)
             maxY = kotlin.math.max(maxY, sy + h)
-            prev = p
         }
-
         tailScreenBounds = RectF(minX, minY, maxX, maxY)
     }
 }

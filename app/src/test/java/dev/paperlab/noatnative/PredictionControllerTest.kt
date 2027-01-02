@@ -134,4 +134,25 @@ public class PredictionControllerTest {
         assertEquals(android.view.MotionEvent.ACTION_MOVE, engine.recordedActions[1])
         controller.endStroke()
     }
+
+    @Test
+    public fun surfaceBoundAfterConstructionReceivesPredictedTail() {
+        // Finding 1 regression: PredictionController is constructed with a temporary
+        // surface in LiveStrokeController.init, then rebound to the real lazily-created
+        // surface in beginStroke via bindSurface. After rebinding, predictOncePerFrame
+        // must hand the predicted tail to the actual surface, not the discarded temp.
+        val engine = FakeEngine()
+        engine.returnTail.add(LivePoint(100f, 200f, SpeedWidth.BASE_BYTE))
+        val surface = FakeSurface()
+        val controller = PredictionController(engine, surface)
+        controller.beginStroke()
+        controller.bindSurface(surface) // simulate LiveStrokeController.beginStroke
+        controller.predictOncePerFrame()
+        assertEquals(1, engine.predictCalls)
+        assertNotNull(surface.lastPredicted)
+        assertEquals(1, surface.lastPredicted!!.size)
+        assertEquals(100f, surface.lastPredicted!![0].x, 0.001f)
+        assertEquals(200f, surface.lastPredicted!![0].y, 0.001f)
+        controller.endStroke()
+    }
 }

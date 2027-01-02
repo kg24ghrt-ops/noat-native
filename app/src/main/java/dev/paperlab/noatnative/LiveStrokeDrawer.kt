@@ -12,7 +12,7 @@ import android.graphics.Path
  *
  * All coordinates are page units until converted at draw time via
  * [TransformProvider]. No Android views and no mutable stroke state are touched
- * here, so the render thread can call [drawSegment] safely.
+ * here, so the render thread can call [drawPoint] safely.
  *
  * Shared between [FrontBufferedLiveSurface] (front buffer) and, conceptually,
  * the committed-stroke draw path.
@@ -41,59 +41,6 @@ object LiveStrokeDrawer {
 
     /** Half width (page units) for [widthByte], via [SpeedWidth.byteToWidthPt] — shared with committed strokes. */
     fun halfWidth(widthByte: Int): Float = SpeedWidth.byteToWidthPt(widthByte) / 2f
-
-    /**
-     * Draws one page-space segment from (x0, y0) to (x1, y1) with per-end width
-     * bytes [w0] and [w1], converted to screen space at draw time via [provider].
-     * The segment is drawn as a filled variable-width outline with round ends,
-     * matching the committed stroke's variable-width style.
-     */
-    fun drawSegment(
-        canvas: Canvas,
-        x0: Float, y0: Float,
-        x1: Float, y1: Float,
-        w0: Int, w1: Int,
-        provider: TransformProvider
-    ) {
-        val sx0 = toScreenX(x0, provider)
-        val sy0 = toScreenY(y0, provider)
-        val sx1 = toScreenX(x1, provider)
-        val sy1 = toScreenY(y1, provider)
-        // Half width is in page units; scale it to screen space so the live stroke
-        // width stays consistent with the committed stroke at any zoom level.
-        val scale = provider.scale
-        val h0 = halfWidth(w0) * scale
-        val h1 = halfWidth(w1) * scale
-
-        segmentPath.rewind()
-        val dx = sx1 - sx0
-        val dy = sy1 - sy0
-        val len = kotlin.math.sqrt(dx * dx + dy * dy)
-        if (len < 1e-6f) {
-            // Zero-length segment: filled round dot.
-            segmentPath.addOval(sx0 - h0, sy0 - h0, sx0 + h0, sy0 + h0, Path.Direction.CW)
-        } else {
-            val nx = -dy / len
-            val ny = dx / len
-            val l0x = sx0 + nx * h0
-            val l0y = sy0 + ny * h0
-            val r0x = sx0 - nx * h0
-            val r0y = sy0 - ny * h0
-            val l1x = sx1 + nx * h1
-            val l1y = sy1 + ny * h1
-            val r1x = sx1 - nx * h1
-            val r1y = sy1 - ny * h1
-            segmentPath.moveTo(l0x, l0y)
-            segmentPath.lineTo(l1x, l1y)
-            segmentPath.lineTo(r1x, r1y)
-            segmentPath.lineTo(r0x, r0y)
-            segmentPath.close()
-            // Round ends keep joins gap-free between consecutive segments.
-            segmentPath.addOval(sx0 - h0, sy0 - h0, sx0 + h0, sy0 + h0, Path.Direction.CW)
-            segmentPath.addOval(sx1 - h1, sy1 - h1, sx1 + h1, sy1 + h1, Path.Direction.CW)
-        }
-        canvas.drawPath(segmentPath, paint)
-    }
 
     /** Draws a single captured point as a filled round dot of [widthByte]. */
     fun drawPoint(canvas: Canvas, x: Float, y: Float, widthByte: Int, provider: TransformProvider) {

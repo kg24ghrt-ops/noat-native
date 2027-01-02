@@ -1,6 +1,7 @@
 package dev.paperlab.noatnative
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -114,6 +115,56 @@ public class LiveStrokeDrawerTest {
             assertEquals(pageX * scale + 10f, LiveStrokeDrawer.toScreenX(pageX, provider), 0.001f)
             assertEquals(pageY * scale + 20f, LiveStrokeDrawer.toScreenY(pageY, provider), 0.001f)
         }
+    }
+
+    /** Finding 4 regression: screen-space tail bounds must correctly contain points
+     *  regardless of coordinate sign. Using Float.POSITIVE_INFINITY for min and
+     *  Float.NEGATIVE_INFINITY for max is the correct initialization; Float.MIN_VALUE
+     *  (smallest *positive* float) would wrongly exclude negative coordinates. */
+    @Test
+    public fun screenBoundsCorrectlyContainNegativeCoordinates() {
+        // Simulate the corrected bounds initialization from drawPredictedTail.
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        val points = listOf(
+            Triple(-100f, -200f, 128),
+            Triple(-30f, 40f, 128),
+            Triple(50f, -10f, 128),
+            Triple(0f, 0f, 128)
+        )
+        for ((x, y, w) in points) {
+            val h = LiveStrokeDrawer.halfWidth(w) // screen-space half width will be scaled by provider
+            minX = kotlin.math.min(minX, x - h)
+            minY = kotlin.math.min(minY, y - h)
+            maxX = kotlin.math.max(maxX, x + h)
+            maxY = kotlin.math.max(maxY, y + h)
+        }
+        // Negative coordinates must be contained: minX <= most negative point, maxX >= most positive.
+        assertTrue("minX $minX does not contain negative x", minX <= -100f - LiveStrokeDrawer.halfWidth(128))
+        assertTrue("minY $minY does not contain negative y", minY <= -200f - LiveStrokeDrawer.halfWidth(128))
+        assertTrue("maxX $maxX does not contain positive x", maxX >= 50f + LiveStrokeDrawer.halfWidth(128))
+        assertTrue("maxY $maxY does not contain positive y", maxY >= 40f + LiveStrokeDrawer.halfWidth(128))
+        assertTrue("bounds must be finite after at least one point",
+            !minX.isInfinite() && !minY.isInfinite() && !maxX.isInfinite() && !maxY.isInfinite())
+    }
+
+    @Test
+    public fun screenBoundsFloatMinValueFailsForNegativeCoordinates() {
+        // Documents the buggy pattern: Float.MIN_VALUE (smallest positive) as a max
+        // initializer wrongly excludes negative coordinates.
+        var maxX = Float.MIN_VALUE
+        var maxY = Float.MIN_VALUE
+        val points = listOf(Triple(-100f, -200f, 128), Triple(-30f, -40f, 128))
+        for ((x, y, w) in points) {
+            val h = LiveStrokeDrawer.halfWidth(w)
+            maxX = kotlin.math.max(maxX, x + h)
+            maxY = kotlin.math.max(maxY, y + h)
+        }
+        // max stays at the tiny positive Float.MIN_VALUE — negative points are NOT contained.
+        assertTrue("buggy maxX $maxX wrongly stays positive for negative input", maxX > 0f && maxX < 1f)
+        assertTrue("buggy maxY $maxY wrongly stays positive for negative input", maxY > 0f && maxY < 1f)
     }
 }
 

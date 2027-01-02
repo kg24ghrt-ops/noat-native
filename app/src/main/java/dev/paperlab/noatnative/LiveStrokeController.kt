@@ -84,7 +84,9 @@ class LiveStrokeController(
 
     /** Starts a new live stroke on the surface and prediction. */
     fun beginStroke(pointX: Float, pointY: Float, widthByte: Int) {
-        surface.begin(pointX, pointY, widthByte)
+        val s = surface
+        s.begin(pointX, pointY, widthByte)
+        prediction.bindSurface(s) // predictions draw to the actual active surface
         prediction.beginStroke()
         active = true
         livePointCount = 1
