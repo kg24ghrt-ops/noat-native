@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.14.1 (2026-12-31) — Low-latency ink: review fixes
+
+### Fixed
+- **Critical: Predicted-point data format mismatch.** The prediction engine now returns `LivePoint(x, y, widthByte)` instead of a bare two-element `FloatArray`, so `FrontBufferedLiveSurface` never reads a missing third element (`ArrayIndexOutOfBoundsException`). `PageSegment` and all surfaces use `LivePoint` consistently.
+- **Critical: Long strokes losing older sections.** `setPredicted` no longer sets `clearPending`; the front buffer retains all captured points. Only the predicted-tail screen region is cleared before redrawing the tail, so historical sections stay visible.
+- **Critical: Missing third element in `pageOf()`**. `MotionEventPredictionEngine.pageOf` returns a `LivePoint` with base width byte (128), matching the renderer's expectation of `(x, y, widthByte)`.
+- **High: Live stroke width not scaled by zoom.** `LiveStrokeDrawer.drawSegment` and `drawPoint` now multiply the page-space half-width by `provider.scale`, so live width matches committed width at any zoom level.
+- **High: MotionEvent prediction lifecycle.** `recordPoint` now takes the action (`ACTION_DOWN`/`ACTION_MOVE`/`ACTION_UP`/`ACTION_CANCEL`), preserves the original `downTime` (time of the first `ACTION_DOWN`), and records the complete gesture lifecycle instead of synthesizing only `ACTION_MOVE` with `downTime = eventTime`.
+- **High: Live/committed geometry consistency.** `FrontBufferedLiveSurface` now builds its live outline via `StrokeBuilder.buildOutlinePath` (the same pipeline as committed strokes via `StrokeOutline` + `StrokeBuilder`), using smoothed normals, quadratic joins and round caps — so the stroke does not change shape at commit.
+- **Medium: First point not rendered immediately.** `FrontBufferedLiveSurface.drawFullOutline` renders a single captured point as a filled round dot, so very short strokes and taps are visible during live rendering.
+- **Medium: Queue overflow could leak memory.** The bounded `LiveSegmentQueue` was never drained on the render thread, so after 256 segments every `offer` failed and rejected segments piled up in an unread `overflowSegments` list (unbounded growth within a stroke). The queue was removed from the render path: `capturedPoints` is the authoritative list and `drawIncremental` redraws only new points via a `lastDrawnCount` high-water mark, so no queue can overflow, nothing is silently dropped, and the input thread is never blocked.
+- **Medium: Prediction fallback lifecycle.** `LiveStrokeController.switchToLegacy` detaches the failure callback before replaying the in-progress stroke, making fallback idempotent and preventing re-entrant switches. Only one rendering path owns the active stroke.
+- **Medium: Front-buffer view attachment.** `FrontBufferSurfaceHolder` creates the `FrontBufferedLiveSurface` eagerly, attaches its view to `PageView`'s hierarchy, and exposes a factory shared with `LiveStrokeController`. The surface is created lazily on first stroke so the factory can be wired first. `begin` shows the view (`VISIBLE`); `commit`/`cancel`/`release` hide it (`GONE`), so the low-latency surface is actually shown during a stroke on API 29+.
+
+### Changed
+- `versionCode` 29, `versionName` 1.14.1.
+
+### Tests
+- Added `LivePointTest` (consistent 3-component point representation).
+- Added multi-scale screen-position + width-scaling tests in `LiveStrokeDrawerTest` (stroke width consistent at zoom 1x/2x/3x/5x).
+- Added long-stroke window-bounding tests in `PredictionWindowTest`.
+- Added queue-failure-return test in `LiveSegmentQueueTest`.
+- Added prediction lifecycle tests (DOWN/MOVE/UP actions) in `PredictionControllerTest`.
+
 ## 1.14.0 (2026-12-31) — Low-latency live stroke
 
 ### Added

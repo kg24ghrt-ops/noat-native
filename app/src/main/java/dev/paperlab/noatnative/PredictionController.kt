@@ -7,11 +7,16 @@ import androidx.input.motionprediction.MotionEventPredictor
 /**
  * Orchestrates motion prediction for the live stroke.
  *
- * Feeds every captured point (page-space x, y + event timestamp) to the
+ * Feeds every captured point (page-space x, y + event timestamp + action) to the
  * predictor, calls predict() once per frame, and hands the predicted tail to
  * the live surface via [LiveStrokeSurface.setPredicted]. Predicted points are
  * never stored in the stroke — they exist only for the current frame's front
  * buffer draw.
+ *
+ * The complete MotionEvent lifecycle is recorded: ACTION_DOWN on stroke start,
+ * ACTION_MOVE for movement, ACTION_UP on release, and ACTION_CANCEL on
+ * cancellation. The original event timing and gesture lifecycle are preserved
+ * (downTime is the time of the original ACTION_DOWN, not synthesized).
  *
  * [ENABLE_PREDICTION] is the kill switch: when false, the predictor is never
  * created and [setPredicted] is never called.
@@ -36,15 +41,24 @@ class PredictionController(
         engine.release() // fresh state per stroke
     }
 
-    /** Records one captured point (page-space x, y + event timestamp ms). */
-    fun recordPoint(eventTimeMs: Long, x: Float, y: Float) {
+    /**
+     * Records one captured point (page-space x, y + event timestamp ms + action).
+     * The action is one of MotionEvent.ACTION_DOWN / ACTION_MOVE / ACTION_UP /
+     * ACTION_CANCEL and is forwarded to the underlying predictor so it sees the
+     * complete gesture lifecycle.
+     */
+    fun recordPoint(eventTimeMs: Long, x: Float, y: Float, action: Int = MotionEvent.ACTION_MOVE) {
         if (!ENABLE_PREDICTION || !active) return
-        engine.record(eventTimeMs, x, y)
+        engine.record(eventTimeMs, x, y, action)
     }
 
     /** Call once per frame: predict the tail and hand it to the surface. */
     fun predictOncePerFrame() {
         if (!ENABLE_PREDICTION || !active) return
+        // Prediction drawing is front-buffer only: LegacyLiveSurface.setPredicted is a
+        // no-op, so skip the (potentially native-backed) predictor work entirely after
+        // a fallback to legacy. Avoids wasted predictor cycles every frame.
+        if (surface is LegacyLiveSurface) return
         val tail = engine.predict()
         surface.setPredicted(tail)
     }
@@ -58,11 +72,15 @@ class PredictionController(
 
 /** Engine that predicts future stroke points. Injectable for unit testing. */
 interface PredictionEngine {
-    /** Records a captured point (page-space x, y + event timestamp in ms). */
-    fun record(eventTimeMs: Long, x: Float, y: Float)
+    /**
+     * Records a captured point (page-space x, y + event timestamp in ms + action).
+     * [action] is one of MotionEvent.ACTION_DOWN / ACTION_MOVE / ACTION_UP /
+     * ACTION_CANCEL.
+     */
+    fun record(eventTimeMs: Long, x: Float, y: Float, action: Int)
 
-    /** Returns predicted future points (page-space [x, y] FloatArrays). */
-    fun predict(): List<FloatArray>
+    /** Returns predicted future points (page-space [LivePoint] instances). */
+    fun predict(): List<LivePoint>
 
     fun release()
 }
@@ -72,6 +90,10 @@ interface PredictionEngine {
  * Converts page-space points to screen-space MotionEvents for the predictor,
  * and converts predicted screen-space points back to page space.
  *
+ * The complete MotionEvent lifecycle is recorded: ACTION_DOWN, ACTION_MOVE,
+ * ACTION_UP, and ACTION_CANCEL. The original downTime (time of the first
+ * ACTION_DOWN) is preserved for all events in the gesture.
+ *
  * [view] is passed to [MotionEventPredictor.newInstance] which needs a View
  * for display metrics.
  */
@@ -80,13 +102,18 @@ class MotionEventPredictionEngine(
     private val transformProvider: TransformProvider
 ) : PredictionEngine {
     private var predictor: MotionEventPredictor? = null
+    /** Time of the most recent ACTION_DOWN event; used as downTime for all events in the gesture. */
+    private var downTimeMs: Long = 0
     private var lastEventTimeMs: Long = 0
 
-    override fun record(eventTimeMs: Long, x: Float, y: Float) {
+    override fun record(eventTimeMs: Long, x: Float, y: Float, action: Int) {
         lastEventTimeMs = eventTimeMs
+        if (action == MotionEvent.ACTION_DOWN) {
+            downTimeMs = eventTimeMs
+        }
         val screen = screenOf(x, y)
         val event = MotionEvent.obtain(
-            eventTimeMs, eventTimeMs, MotionEvent.ACTION_MOVE,
+            downTimeMs, eventTimeMs, action,
             screen.first, screen.second, 0f, 0f, 0, 0f, 0f, 0, 0
         )
         predictor ?: MotionEventPredictor.newInstance(view).also { predictor = it }
@@ -94,11 +121,11 @@ class MotionEventPredictionEngine(
         event.recycle()
     }
 
-    override fun predict(): List<FloatArray> {
+    override fun predict(): List<LivePoint> {
         val predictor = predictor ?: return emptyList()
         val predicted = predictor.predict()
         if (predicted == null) return emptyList()
-        val pts = mutableListOf<FloatArray>()
+        val pts = mutableListOf<LivePoint>()
         val size = predicted.historySize
         for (i in 0 until size) {
             pts.add(pageOf(predicted.getHistoricalX(i), predicted.getHistoricalY(i)))
@@ -110,6 +137,8 @@ class MotionEventPredictionEngine(
     override fun release() {
         // MotionEventPredictor has no release(); nothing to do.
         predictor = null
+        downTimeMs = 0
+        lastEventTimeMs = 0
     }
 
     private fun screenOf(pageX: Float, pageY: Float): Pair<Float, Float> {
@@ -117,8 +146,13 @@ class MotionEventPredictionEngine(
         return Pair(pageX * t.scale + t.tx, pageY * t.scale + t.ty)
     }
 
-    private fun pageOf(screenX: Float, screenY: Float): FloatArray {
+    /** Converts a screen-space point back to page space with the base width byte. */
+    private fun pageOf(screenX: Float, screenY: Float): LivePoint {
         val t = transformProvider
-        return floatArrayOf((screenX - t.tx) / t.scale, (screenY - t.ty) / t.scale)
+        return LivePoint(
+            (screenX - t.tx) / t.scale,
+            (screenY - t.ty) / t.scale,
+            SpeedWidth.BASE_BYTE // predicted points use base width
+        )
     }
 }

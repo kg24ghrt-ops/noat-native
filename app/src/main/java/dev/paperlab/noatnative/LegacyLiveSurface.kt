@@ -27,11 +27,11 @@ class LegacyLiveSurface(
         dirtyBounds.setEmpty()
     }
 
-    override fun append(points: List<FloatArray>) {
+    override fun append(points: List<LivePoint>) {
         if (points.isEmpty()) return
         try {
             for (p in points) {
-                expandDirty(p[0], p[1])
+                expandDirty(p.x, p.y)
             }
             val t = transformProvider
             liveView.invalidatePageRect(
@@ -44,7 +44,7 @@ class LegacyLiveSurface(
         }
     }
 
-    override fun setPredicted(predictedPoints: List<FloatArray>?) {
+    override fun setPredicted(predictedPoints: List<LivePoint>?) {
         // Legacy surface has no front buffer: prediction drawing is front-buffer only.
         // Predicted points are never stored in the stroke (handled by PredictionController).
     }

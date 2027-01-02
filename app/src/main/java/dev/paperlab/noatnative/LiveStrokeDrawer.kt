@@ -59,8 +59,11 @@ object LiveStrokeDrawer {
         val sy0 = toScreenY(y0, provider)
         val sx1 = toScreenX(x1, provider)
         val sy1 = toScreenY(y1, provider)
-        val h0 = halfWidth(w0)
-        val h1 = halfWidth(w1)
+        // Half width is in page units; scale it to screen space so the live stroke
+        // width stays consistent with the committed stroke at any zoom level.
+        val scale = provider.scale
+        val h0 = halfWidth(w0) * scale
+        val h1 = halfWidth(w1) * scale
 
         segmentPath.rewind()
         val dx = sx1 - sx0
@@ -94,7 +97,9 @@ object LiveStrokeDrawer {
 
     /** Draws a single captured point as a filled round dot of [widthByte]. */
     fun drawPoint(canvas: Canvas, x: Float, y: Float, widthByte: Int, provider: TransformProvider) {
-        val h = halfWidth(widthByte)
+        // Half width is in page units; scale it to screen space so the dot stays
+        // consistent with the committed stroke at any zoom level.
+        val h = halfWidth(widthByte) * provider.scale
         val sx = toScreenX(x, provider)
         val sy = toScreenY(y, provider)
         segmentPath.rewind()

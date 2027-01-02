@@ -2,6 +2,7 @@ package dev.paperlab.noatnative
 
 import android.content.Context
 import android.view.Choreographer
+import android.view.MotionEvent
 import android.view.View
 
 /**
@@ -12,11 +13,16 @@ import android.view.View
  * switches to the legacy surface for the rest of the process without losing the in-progress
  * stroke (callers re-append its points via [replayTo]).
  *
+ * The surface is created lazily on [beginStroke] so that [frontBufferSurfaceFactory] can be
+ * set after construction (Issue #9: front-buffer view attachment lifecycle). The factory is
+ * consulted each time a surface is created, so replacing the factory before the first stroke
+ * causes the front-buffered surface to be used.
+ *
  * Also drives the per-frame prediction loop: [PredictionController.predictOncePerFrame] is
  * called on every Choreographer frame while a stroke is active.
  */
 class LiveStrokeController(
-    context: Context,
+    private val context: Context,
     private val renderer: CanvasStrokeRenderer,
     private val liveView: LiveStrokeView,
     private val transformProvider: TransformProvider,
@@ -27,8 +33,11 @@ class LiveStrokeController(
     private var frontBufferFailed = false
     /** Captured live points handed to the surface this stroke, for replay on failure fallback. */
     private var livePointCount = 0
+    /** The current live surface (created lazily on first [beginStroke]). */
+    private var _surface: LiveStrokeSurface? = null
     /** The current live surface (may be replaced by legacy after a failure). */
-    var surface: LiveStrokeSurface
+    val surface: LiveStrokeSurface
+        get() = _surface ?: createSurface(sdkInt, frontBufferFailed, context).also { _surface = it }
 
     /** The prediction controller (killed by ENABLE_PREDICTION). */
     var prediction: PredictionController
@@ -37,12 +46,14 @@ class LiveStrokeController(
     private var active = false
 
     init {
-        surface = createSurface(sdkInt, frontBufferFailed, context)
-        surface.onFailure = { throwable -> switchToLegacy(context) }
+        // Create the prediction controller with a temporary surface; the real surface
+        // is created lazily on [beginStroke] so the factory can be set first.
+        val tmp = LegacyLiveSurface(liveView, transformProvider)
         prediction = PredictionController(
             MotionEventPredictionEngine(liveView, transformProvider),
-            surface
+            tmp
         )
+        tmp.onFailure = { throwable -> switchToLegacy(context) }
     }
 
     private fun createSurface(
@@ -60,6 +71,17 @@ class LiveStrokeController(
         }
     }
 
+    /**
+     * Replaces the front-buffer surface factory and recreates the surface if it has not
+     * been created yet. Used by the integration layer (e.g. PageView) to wire the
+     * [FrontBufferedLiveSurface] and attach its view to the view hierarchy.
+     */
+    fun updateFrontBufferSurfaceFactory(factory: ((Context) -> LiveStrokeSurface)?) {
+        frontBufferSurfaceFactory = factory
+        // Discard the lazily-created surface so the next [beginStroke] uses the new factory.
+        _surface = null
+    }
+
     /** Starts a new live stroke on the surface and prediction. */
     fun beginStroke(pointX: Float, pointY: Float, widthByte: Int) {
         surface.begin(pointX, pointY, widthByte)
@@ -69,15 +91,15 @@ class LiveStrokeController(
         startFrameLoop()
     }
 
-    /** Feeds newly captured points to the surface. Each FloatArray is (pageX, pageY, widthByte). */
-    fun appendPoints(points: List<FloatArray>) {
+    /** Feeds newly captured points to the surface. Each LivePoint is (pageX, pageY, widthByte). */
+    fun appendPoints(points: List<LivePoint>) {
         surface.append(points)
         livePointCount += points.size
     }
 
-    /** Records a point for prediction (page-space x, y + event timestamp ms). */
-    fun recordPoint(eventTimeMs: Long, x: Float, y: Float) {
-        prediction.recordPoint(eventTimeMs, x, y)
+    /** Records a point for prediction (page-space x, y + event timestamp ms + action). */
+    fun recordPoint(eventTimeMs: Long, x: Float, y: Float, action: Int = MotionEvent.ACTION_MOVE) {
+        prediction.recordPoint(eventTimeMs, x, y, action)
     }
 
     /** Commits the live stroke: hands it to the surface and ends prediction. */
@@ -102,7 +124,8 @@ class LiveStrokeController(
     fun release() {
         stopFrameLoop()
         prediction.endStroke()
-        surface.release()
+        _surface?.release()
+        _surface = null
     }
 
     /**
@@ -118,7 +141,6 @@ class LiveStrokeController(
         }
         if (pointCount > 1) {
             val rest = renderer.capturedPointsInRange(1, pointCount)
-                .map { floatArrayOf(it.x, it.y, it.widthByte.toFloat()) }
             surface.append(rest)
         }
     }
@@ -128,18 +150,22 @@ class LiveStrokeController(
         stopFrameLoop()
         // Release the old prediction engine (drops any held MotionEventPredictor state).
         prediction.endStroke()
-        surface.release()
+        _surface?.release()
         frontBufferFailed = true
-        surface = createSurface(sdkInt, true, context)
+        _surface = null // force recreation via [surface] getter
+        val newSurface = createSurface(sdkInt, true, context)
+        _surface = newSurface
+        // The legacy surface won't fail again: detach the failure callback before
+        // replaying, so replayTo's render calls cannot re-enter switchToLegacy.
+        newSurface.onFailure = null
         prediction = PredictionController(
             MotionEventPredictionEngine(liveView, transformProvider),
-            surface
+            newSurface
         )
         // Replay the in-progress stroke onto the new surface so nothing is lost.
-        replayTo(surface, livePointCount)
+        replayTo(newSurface, livePointCount)
         active = true
         startFrameLoop()
-        surface.onFailure = null // legacy surface won't fail again
     }
 
     private fun startFrameLoop() {

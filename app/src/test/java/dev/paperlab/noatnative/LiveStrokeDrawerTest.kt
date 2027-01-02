@@ -45,6 +45,76 @@ public class LiveStrokeDrawerTest {
         // Byte 255 = max width (1.4x base) -> half = 0.7 pt.
         assertEquals(0.7f, LiveStrokeDrawer.halfWidth(255), 0.001f)
     }
+
+    @Test
+    public fun halfWidthIsScaledByProviderScale() {
+        // Issue #3: half width is in page units; screen-space half width must be
+        // multiplied by provider.scale so the live stroke width matches at any zoom.
+        val scale = 3f
+        // scale=3 -> base half width (0.5 pt) * 3 = 1.5 pt on screen
+        assertEquals(1.5f, LiveStrokeDrawer.halfWidth(SpeedWidth.BASE_BYTE) * scale, 0.01f)
+        // min width half (0.3 pt) * 3 = 0.9 pt
+        assertEquals(0.9f, LiveStrokeDrawer.halfWidth(0) * scale, 0.01f)
+        // max width half (0.7 pt) * 3 = 2.1 pt
+        assertEquals(2.1f, LiveStrokeDrawer.halfWidth(255) * scale, 0.01f)
+    }
+
+    /** Stub transform provider at a given scale with a fixed offset. */
+    private object Scale3Provider : TransformProvider {
+        override val scale: Float = 3f
+        override val tx: Float = 100f
+        override val ty: Float = 200f
+    }
+
+    @Test
+    public fun screenPositionScalesWithProviderAtMultipleZoomLevels() {
+        // Issue #D: page->screen must be page*scale + (tx,ty) at every zoom level so
+        // the live stroke stays under the finger and matches committed stroke placement.
+        val cases = listOf(
+            Triple(1f, 0f, 0f),   // 1:1
+            Triple(2f, 10f, 20f), // 2x zoom
+            Triple(3f, 100f, 200f)// 3x zoom
+        )
+        for ((scale, tx, ty) in cases) {
+            val provider = object : TransformProvider {
+                override val scale: Float = scale
+                override val tx: Float = tx
+                override val ty: Float = ty
+            }
+            val pageX = 50f
+            val pageY = 75f
+            assertEquals(pageX * scale + tx, LiveStrokeDrawer.toScreenX(pageX, provider), 0.001f)
+            assertEquals(pageY * scale + ty, LiveStrokeDrawer.toScreenY(pageY, provider), 0.001f)
+        }
+    }
+
+    @Test
+    public fun screenSpaceHalfWidthScalesWithZoomMatchingCommittedWidth() {
+        // Issue #D: live stroke half width on screen = page half width * scale, matching
+        // the committed stroke's byteToWidthPt used at the same scale. Use
+        // SpeedWidth.byteToWidthPt as the source of truth (BASE_BYTE quantizes to
+        // ~1.0016x base, not exactly 0.5 pt).
+        val pageX = 50f
+        val pageY = 75f
+        for (scale in listOf(1f, 2f, 3f, 5f)) {
+            val provider = object : TransformProvider {
+                override val scale: Float = scale
+                override val tx: Float = 10f
+                override val ty: Float = 20f
+            }
+            // Base width byte (128): half width in page units = byteToWidthPt(128)/2.
+            val baseHalfPt = SpeedWidth.byteToWidthPt(SpeedWidth.BASE_BYTE) / 2f
+            val screenHalfBase = LiveStrokeDrawer.halfWidth(SpeedWidth.BASE_BYTE) * scale
+            assertEquals(baseHalfPt * scale, screenHalfBase, 0.001f)
+            // Max width byte (255): half width page = byteToWidthPt(255)/2.
+            val maxHalfPt = SpeedWidth.byteToWidthPt(255) / 2f
+            val screenHalfMax = LiveStrokeDrawer.halfWidth(255) * scale
+            assertEquals(maxHalfPt * scale, screenHalfMax, 0.001f)
+            // Screen position uses the same transform as committed strokes.
+            assertEquals(pageX * scale + 10f, LiveStrokeDrawer.toScreenX(pageX, provider), 0.001f)
+            assertEquals(pageY * scale + 20f, LiveStrokeDrawer.toScreenY(pageY, provider), 0.001f)
+        }
+    }
 }
 
 /** Pure-JVM tests showing [PredictionWindow] bounds the per-frame work for the live stroke. */

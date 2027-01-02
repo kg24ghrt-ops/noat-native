@@ -2,7 +2,11 @@ package dev.paperlab.noatnative
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.PointF
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
@@ -20,35 +24,25 @@ import androidx.graphics.lowlatency.LowLatencyCanvasView
  * integrator places exactly where [LiveStrokeView] (liveView) goes — same size
  * ([MATCH_PARENT]), transparent (no background), not hit-testable (touches still
  * reach [PageView]; PageView intercepts sheet touch). The render callback draws
- * ONLY the segments added since the last call, polled from [LiveSegmentQueue],
- * converted from page space to screen space at draw time via [transformProvider]
- * (the current [ViewTransform]). It never touches Android views or mutable stroke
- * state on the render thread.
+ * the live stroke outline using shared [StrokeBuilder.buildOutlinePath] geometry
+ * (the same pipeline as committed strokes) and never clears historical sections.
+ * It never touches Android views or mutable stroke state on the render thread.
  *
- * The shared [LiveStrokeDrawer] holds one reusable [Path]/[Paint] for the render
- * callback (no per-frame allocation). Render-thread exceptions are caught,
- * reported once via [onFailure], and the surface stays dead for the rest of the
- * process; the integrator switches to the legacy surface.
+ * The shared [LiveStrokeDrawer] provides screen-space conversion and width
+ * helpers. Render-thread exceptions are caught, reported once via [onFailure],
+ * and the surface stays dead for the rest of the process; the integrator
+ * switches to the legacy surface.
  *
  * @param transformProvider must reflect the current [ViewTransform] at draw time;
  *   the integrator passes a provider over its live transform so scale/tx/ty are
  *   read at draw time, not captured at construction.
- * @param queue the [LiveSegmentQueue] the UI thread offers page-space [PageSegment]s
- *   to and the render thread drains in order.
  */
 class FrontBufferedLiveSurface @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0,
-    override val transformProvider: TransformProvider,
-    private val queue: LiveSegmentQueue = LiveSegmentQueue(DEFAULT_QUEUE_CAPACITY)
+    override val transformProvider: TransformProvider
 ) : LiveStrokeSurface {
-
-    private companion object {
-        const val DEFAULT_QUEUE_CAPACITY: Int = 256
-        const val MAX_RECENT_POINTS: Int = PredictionWindow.DEFAULT_MAX_RECENT_POINTS
-        const val MAX_TAIL_POINTS: Int = PredictionWindow.DEFAULT_MAX_TAIL_POINTS
-    }
 
     /** The [LowLatencyCanvasView] to place in the view hierarchy (where liveView goes). */
     internal val view: LowLatencyCanvasView = LowLatencyCanvasView(context, attrs, defStyleAttr).apply {
@@ -63,14 +57,20 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
         })
     }
 
-    /** Captured points of the current stroke: FloatArray(x, y, widthByte), page units. */
-    private val capturedPoints = ArrayList<FloatArray>()
+    /** Captured points of the current stroke (page units). Never cleared except on begin/commit/cancel/release. */
+    private val capturedPoints = ArrayList<LivePoint>()
+
+    /** Number of captured points already reflected in the front buffer, for incremental redraw. */
+    private var lastDrawnCount: Int = 0
 
     /** Predicted tail points (page-space, width byte 128 = base width), or null. */
-    private var predicted: List<FloatArray>? = null
+    private var predicted: List<LivePoint>? = null
 
     /** When true, the next render callback clears the front buffer before drawing. */
     private var clearPending = false
+
+    /** Screen-space bounding box of the previously drawn predicted tail, cleared before the next tail draw. */
+    private var tailScreenBounds: RectF? = null
 
     /** True once a render-thread failure has been reported (dead for rest of process). */
     private var failureReported = false
@@ -81,52 +81,58 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
 
     override var onFailure: ((Throwable) -> Unit)? = null
 
-    /** Guards [capturedPoints], [predicted] and [clearPending] between UI-thread writes and render-thread reads. */
+    /**
+     * Guards [capturedPoints], [lastDrawnCount], [predicted], [clearPending] and [tailScreenBounds]
+     * between UI-thread writes and render-thread reads.
+     */
     private val stateLock = Any()
 
     /** Posts the failure callback to the main thread so the integrator's fallback
      *  (surface switch, Choreographer, view invalidation) never runs on the render thread. */
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /** Reusable clear paint for erasing the previous predicted-tail region (no per-frame allocation).
+     *  Used only on the render thread under [stateLock]. */
+    private val tailClearPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
+
     // --- LiveStrokeSurface ---
 
     override fun begin(pointX: Float, pointY: Float, widthByte: Int) {
         synchronized(stateLock) {
             capturedPoints.clear()
-            capturedPoints.add(floatArrayOf(pointX, pointY, widthByte.toFloat()))
-            queue.clear()
+            capturedPoints.add(LivePoint(pointX, pointY, widthByte))
+            lastDrawnCount = 0
             predicted = null
+            tailScreenBounds = null
             clearPending = true
         }
+        view.visibility = View.VISIBLE
         view.renderFrontBufferedLayer()
     }
 
-    override fun append(points: List<FloatArray>) {
+    override fun append(points: List<LivePoint>) {
+        if (points.isEmpty()) return
         synchronized(stateLock) {
-            // Append the newly captured points (each: x, y, widthByte) to our
-            // accumulated captured list; the render callback draws only the
-            // segments added since the last call, drained from the queue.
             val prevSize = capturedPoints.size
             capturedPoints.addAll(points)
             val last = capturedPoints.size
             val first = prevSize.coerceAtLeast(0).coerceAtMost(last)
-            // Offer segments for the newly added points to the queue (UI thread adds,
-            // render thread drains in order). Each segment carries its end-point
-            // width bytes so the render thread draws variable width without BASE_BYTE.
-            if (first > 0 && first < last) {
-                queue.offer(seg(capturedPoints[first - 1], capturedPoints[first]))
-            }
-            for (i in first + 1 until last) {
-                queue.offer(seg(capturedPoints[i - 1], capturedPoints[i]))
-            }
+            // New captured points invalidate any predicted tail (which must connect
+            // from the last captured point).
+            predicted = null
+            tailScreenBounds = null
         }
         view.renderFrontBufferedLayer()
     }
 
-    override fun setPredicted(predictedPoints: List<FloatArray>?) {
+    override fun setPredicted(predictedPoints: List<LivePoint>?) {
         synchronized(stateLock) {
-            predicted = predictedPoints
-            clearPending = true
+            // An empty or null tail means "no prediction": clear the tail state.
+            predicted = predictedPoints?.takeIf { it.isNotEmpty() }
+            // NOTE: deliberately do NOT set clearPending = true. The front buffer
+            // retains all previously drawn captured segments; only the predicted
+            // tail region is refreshed on the next render callback. This keeps
+            // long strokes fully visible while prediction updates.
         }
         view.renderFrontBufferedLayer()
     }
@@ -138,9 +144,11 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
         synchronized(stateLock) {
             predicted = null
             capturedPoints.clear()
-            queue.clear()
+            lastDrawnCount = 0
+            tailScreenBounds = null
             clearPending = true
         }
+        view.visibility = View.GONE
         view.clear()
         view.renderFrontBufferedLayer()
     }
@@ -151,9 +159,11 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
         synchronized(stateLock) {
             predicted = null
             capturedPoints.clear()
-            queue.clear()
+            lastDrawnCount = 0
+            tailScreenBounds = null
             clearPending = true
         }
+        view.visibility = View.GONE
         view.clear()
         view.renderFrontBufferedLayer()
     }
@@ -163,9 +173,11 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
         synchronized(stateLock) {
             predicted = null
             capturedPoints.clear()
-            queue.clear()
+            lastDrawnCount = 0
+            tailScreenBounds = null
             clearPending = true
         }
+        view.visibility = View.GONE
         view.clear()
         view.renderFrontBufferedLayer()
     }
@@ -176,15 +188,23 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
         synchronized(stateLock) {
             try {
                 if (frontBufferFailed) return
+                val provider = transformProvider
+
                 if (clearPending) {
                     canvas.drawColor(0, PorterDuff.Mode.CLEAR)
                     clearPending = false
-                }
-                val provider = transformProvider
-                if (predicted != null) {
-                    drawPredicted(canvas, provider)
+                    tailScreenBounds = null
+                    drawFullOutline(canvas, provider)
+                    lastDrawnCount = capturedPoints.size
                 } else {
-                    drainQueue(canvas, provider)
+                    drawIncremental(canvas, provider)
+                }
+
+                // Draw the predicted tail on top of the retained buffer. Only the
+                // previous tail region is cleared; historical captured sections remain
+                // visible, so long strokes never lose older sections.
+                if (predicted != null) {
+                    drawPredictedTail(canvas, provider)
                 }
             } catch (t: Throwable) {
                 // Nothing throws on the render thread: report once on the main thread,
@@ -203,50 +223,91 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
         }
     }
 
-    /** Draws only the segments added since the last call, polled from the queue. */
-    private fun drainQueue(canvas: Canvas, provider: TransformProvider) {
-        while (true) {
-            val seg = queue.poll() ?: break
-            LiveStrokeDrawer.drawSegment(
-                canvas, seg.startX, seg.startY, seg.endX, seg.endY,
-                seg.startWidth, seg.endWidth, provider
+    /** Draws the full outline from all captured points using shared [StrokeBuilder.buildOutlinePath] — the same geometry as committed strokes. Page units are converted to screen space via [provider] so the live stroke stays under the finger at any zoom/pan. */
+    private fun drawFullOutline(canvas: Canvas, provider: TransformProvider) {
+        val size = capturedPoints.size
+        // Issue #6: render the initial point explicitly so short strokes and taps
+        // are visible immediately, even before the first segment is drawn.
+        if (size == 1) {
+            LiveStrokeDrawer.drawPoint(
+                canvas, capturedPoints[0].x, capturedPoints[0].y, capturedPoints[0].widthByte, provider
             )
+            return
         }
+        val path = StrokeBuilder.buildOutlinePath(
+            capturedPoints.map { PointF(it.x, it.y) },
+            capturedPoints.map { it.widthByte }
+        )
+        // Apply the page->screen transform so the outline draws in screen space.
+        canvas.save()
+        canvas.translate(provider.tx, provider.ty)
+        canvas.scale(provider.scale, provider.scale)
+        canvas.drawPath(path, LiveStrokeDrawer.paint)
+        canvas.restore()
     }
 
-    /** Clears the front buffer and redraws the bounded recent window plus the predicted tail. */
-    private fun drawPredicted(canvas: Canvas, provider: TransformProvider) {
+    /** Draws only newly captured points since [lastDrawnCount], using shared outline geometry. Page units are converted to screen space via [provider]. */
+    private fun drawIncremental(canvas: Canvas, provider: TransformProvider) {
+        val size = capturedPoints.size
+        if (size <= lastDrawnCount) return
+        // Build an outline from the new points, including the previous point for
+        // continuity at the join. [StrokeBuilder.buildOutlinePath] adds caps at both
+        // ends; internal joins between batches use smoothed normals matching
+        // committed rendering (see [StrokeOutline.build]).
+        val from = if (lastDrawnCount == 0) 0 else lastDrawnCount - 1
+        val batch = capturedPoints.subList(from, size)
+        val path = StrokeBuilder.buildOutlinePath(
+            batch.map { PointF(it.x, it.y) },
+            batch.map { it.widthByte }
+        )
+        canvas.save()
+        canvas.translate(provider.tx, provider.ty)
+        canvas.scale(provider.scale, provider.scale)
+        canvas.drawPath(path, LiveStrokeDrawer.paint)
+        canvas.restore()
+        lastDrawnCount = size
+    }
+
+    /** Draws the predicted tail, clearing only the previous tail's screen region. */
+    private fun drawPredictedTail(canvas: Canvas, provider: TransformProvider) {
+        val tail = predicted ?: return
+        if (tail.isEmpty()) return
+
+        // Clear the previous predicted tail region so old tail segments don't
+        // linger as ghosting. Only the tail region is cleared; captured points
+        // (historical and recent) are never cleared here.
+        tailScreenBounds?.let { bounds ->
+            canvas.drawRect(bounds, tailClearPaint)
+        }
+        tailScreenBounds = null
+
         val total = capturedPoints.size
-        val window = PredictionWindow.select(total, MAX_RECENT_POINTS, MAX_TAIL_POINTS)
-        val from = window.recentFrom
-        val to = from + window.recentCount
-        // Connecting segment into the window.
-        if (from > 0 && from < total) {
-            drawSeg(canvas, capturedPoints[from - 1], capturedPoints[from], provider)
-        }
-        for (i in from + 1 until to) {
-            drawSeg(canvas, capturedPoints[i - 1], capturedPoints[i], provider)
-        }
-        // Predicted tail (bounded), width byte 128 = base width.
-        val tail = predicted ?: emptyList()
-        var prev: FloatArray? = if (total > 0) capturedPoints[total - 1] else null
-        for (i in 0 until window.tailCount) {
-            if (i >= tail.size) break
-            val p = tail[i]
+        // Connect from the last captured point into the predicted tail.
+        var prev: LivePoint? = if (total > 0) capturedPoints[total - 1] else null
+        var minX = Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxX = Float.MIN_VALUE
+        var maxY = Float.MIN_VALUE
+
+        for (p in tail) {
             if (prev != null) {
-                drawSeg(canvas, prev, p, provider)
+                LiveStrokeDrawer.drawSegment(
+                    canvas, prev.x, prev.y, p.x, p.y,
+                    prev.widthByte, p.widthByte, provider
+                )
             }
+            // Track the screen-space bounds of this tail point (incl. half width)
+            // so the next frame can clear exactly this region.
+            val sx = LiveStrokeDrawer.toScreenX(p.x, provider)
+            val sy = LiveStrokeDrawer.toScreenY(p.y, provider)
+            val h = LiveStrokeDrawer.halfWidth(p.widthByte) * provider.scale
+            minX = kotlin.math.min(minX, sx - h)
+            minY = kotlin.math.min(minY, sy - h)
+            maxX = kotlin.math.max(maxX, sx + h)
+            maxY = kotlin.math.max(maxY, sy + h)
             prev = p
         }
-    }
 
-    private fun drawSeg(canvas: Canvas, p0: FloatArray, p1: FloatArray, provider: TransformProvider) {
-        LiveStrokeDrawer.drawSegment(
-            canvas, p0[0], p0[1], p1[0], p1[1],
-            p0[2].toInt(), p1[2].toInt(), provider
-        )
+        tailScreenBounds = RectF(minX, minY, maxX, maxY)
     }
-
-    private fun seg(p0: FloatArray, p1: FloatArray): PageSegment =
-        PageSegment(p0[0], p0[1], p1[0], p1[1], p0[2].toInt(), p1[2].toInt())
 }

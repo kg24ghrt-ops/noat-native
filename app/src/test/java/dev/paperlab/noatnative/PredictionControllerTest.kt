@@ -13,15 +13,17 @@ public class PredictionControllerTest {
     /** Fake engine that records calls and returns canned predictions. */
     private class FakeEngine : PredictionEngine {
         var recordedPoints = mutableListOf<Triple<Long, Float, Float>>()
+        var recordedActions = mutableListOf<Int>()
         var predictCalls = 0
         var released = false
-        val returnTail: MutableList<FloatArray> = mutableListOf()
+        val returnTail: MutableList<LivePoint> = mutableListOf()
 
-        override fun record(eventTimeMs: Long, x: Float, y: Float) {
+        override fun record(eventTimeMs: Long, x: Float, y: Float, action: Int) {
             recordedPoints.add(Triple(eventTimeMs, x, y))
+            recordedActions.add(action)
         }
 
-        override fun predict(): List<FloatArray> {
+        override fun predict(): List<LivePoint> {
             predictCalls++
             return returnTail
         }
@@ -38,11 +40,12 @@ public class PredictionControllerTest {
             override val tx: Float = 10f
             override val ty: Float = 20f
         }
-        var lastPredicted: List<FloatArray>? = null
+        var lastPredicted: List<LivePoint>? = null
+        var lastAppended: List<LivePoint>? = null
 
         override fun begin(pointX: Float, pointY: Float, widthByte: Int) {}
-        override fun append(points: List<FloatArray>) {}
-        override fun setPredicted(predictedPoints: List<FloatArray>?) { lastPredicted = predictedPoints }
+        override fun append(points: List<LivePoint>) { lastAppended = points }
+        override fun setPredicted(predictedPoints: List<LivePoint>?) { lastPredicted = predictedPoints }
         override fun commit() {}
         override fun cancel() {}
         override fun release() {}
@@ -57,8 +60,8 @@ public class PredictionControllerTest {
     @Test
     public fun predictOncePerFrameHandsTailToSurface() {
         val engine = FakeEngine()
-        engine.returnTail.add(floatArrayOf(100f, 200f))
-        engine.returnTail.add(floatArrayOf(110f, 210f))
+        engine.returnTail.add(LivePoint(100f, 200f, SpeedWidth.BASE_BYTE))
+        engine.returnTail.add(LivePoint(110f, 210f, SpeedWidth.BASE_BYTE))
         val surface = FakeSurface()
         val controller = PredictionController(engine, surface)
         controller.beginStroke()
@@ -66,8 +69,8 @@ public class PredictionControllerTest {
         controller.endStroke()
         assertEquals(1, engine.predictCalls)
         assertEquals(2, surface.lastPredicted!!.size)
-        assertEquals(100f, surface.lastPredicted!![0][0], 0.001f)
-        assertEquals(200f, surface.lastPredicted!![0][1], 0.001f)
+        assertEquals(100f, surface.lastPredicted!![0].x, 0.001f)
+        assertEquals(200f, surface.lastPredicted!![0].y, 0.001f)
         assertTrue(engine.released)
     }
 
@@ -107,12 +110,28 @@ public class PredictionControllerTest {
         val controller = PredictionController(engine, surface)
         controller.beginStroke()
         assertTrue(engine.released) // fresh predictor state per stroke
-        controller.recordPoint(1000, 10f, 20f)
+        controller.recordPoint(1000, 10f, 20f, android.view.MotionEvent.ACTION_DOWN)
         assertEquals(1, engine.recordedPoints.size)
+        assertEquals(android.view.MotionEvent.ACTION_DOWN, engine.recordedActions[0])
         controller.predictOncePerFrame()
         assertEquals(1, engine.predictCalls)
         assertNotNull(surface.lastPredicted)
         controller.endStroke()
         assertTrue(engine.released)
+    }
+
+    @Test
+    public fun recordPointRecordsCompleteLifecycle() {
+        val engine = FakeEngine()
+        val surface = FakeSurface()
+        val controller = PredictionController(engine, surface)
+        controller.beginStroke()
+        controller.recordPoint(1000, 10f, 20f, android.view.MotionEvent.ACTION_DOWN)
+        controller.recordPoint(1010, 11f, 21f, android.view.MotionEvent.ACTION_MOVE)
+        controller.recordPoint(1020, 12f, 22f, android.view.MotionEvent.ACTION_UP)
+        assertEquals(3, engine.recordedPoints.size)
+        assertEquals(android.view.MotionEvent.ACTION_DOWN, engine.recordedActions[0])
+        assertEquals(android.view.MotionEvent.ACTION_MOVE, engine.recordedActions[1])
+        controller.endStroke()
     }
 }

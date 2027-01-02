@@ -12,17 +12,9 @@ import androidx.core.view.WindowCompat
 import com.google.android.material.snackbar.Snackbar
 
 /**
- * Page view: fill-the-screen drawing surface with edge-to-edge window insets
- * ([PageInsets]), live + finished ink, pinch zoom/pan, and the Material 3
- * chrome ([AppChrome]: a top bar plus a tool toggle row). While a MATH edit
- * session is open, the math palette sits at the bottom content edge.
- * Coordinate space: page space (B5 sheet points); screen px only exist inside
- * [ViewTransform]; touch converts view -> page space after subtracting the
- * page padding. Children: [canvas], [liveView], a hidden text input,
- * [AppChrome] on top, the math palette / TEXT Unicode row at the bottom
- * content edge; chrome- and row-started gestures belong to those children,
- * all others to [PageTouchController]. The active tool lives here; edit
- * sessions live in [TextEditController].
+ * Page view: fill-the-screen drawing surface with edge-to-edge window insets,
+ * live + finished ink, pinch zoom/pan, and Material 3 chrome. Coordinate space
+ * is page space (B5 sheet points); screen px only inside [ViewTransform].
  */
 class PageView @JvmOverloads constructor(
     context: Context,
@@ -31,60 +23,34 @@ class PageView @JvmOverloads constructor(
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
     private val mathEngine = MathEngine()
-    /** The stroke renderer (canvas-backed, retained geometry, no bitmap baking). */
     private val renderer: CanvasStrokeRenderer = CanvasStrokeRenderer(mathEngine)
-    /** Frame-time measurement tracker. */
     private val tracker = FrameStatsTracker()
-    /** "Copy results" clipboard builder. */
     private val results = ResultsCopier(context, tracker, renderer)
-    /** Off-thread page save + debounced autosave (snapshot on main, encode/write off-thread). */
     private val saver = PageSaver(context, renderer, results)
-    /** Pure page <-> screen transform. Owned here, applied to both child views; used by [PageInsets]. */
     internal val transform = ViewTransform()
-    /** Gallery save helper (off-thread PNG encode + MediaStore write). */
     private val gallerySaver = GallerySaver.create(context)
-    /** The active tool (Pen / Eraser / Text / Math); the toolbar button cycles it. */
     private var tool = Tool.PEN
 
-    /** Optional factory for the front-buffered live surface (wired at integration with FrontBufferedLiveSurface). */
-    var frontBufferSurfaceFactory: ((Context) -> LiveStrokeSurface)? = null
+    private val frontBufferHolder = FrontBufferSurfaceHolder(context, transform)
+
+    var frontBufferSurfaceFactory: ((Context) -> LiveStrokeSurface)? = frontBufferHolder.factory
         set(value) {
             field = value
-            liveController?.frontBufferSurfaceFactory = value
+            frontBufferHolder.currentFactory = value
+            if (::liveController.isInitialized) {
+                liveController.updateFrontBufferSurfaceFactory(value)
+            }
         }
 
-    /** Open text/math edit session (draft + hidden input + idempotent commit). */
     private lateinit var editController: TextEditController
-
-    /**
-     * Owns the math palette (chips + button strip + grid toggle) and the
-     * TEXT Unicode row, plus their visibility — palette for MATH sessions,
-     * Unicode row for TEXT sessions, both hidden when no session is open.
-     */
     private lateinit var mathPaletteController: MathPaletteController
-
-    /** Window-inset handling (system bars + IME), extracted to [PageInsets]. */
     private lateinit var pageInsets: PageInsets
-
-    /** Bottom edge of the toolbar overlay, in view pixels (contentTop for the sheet). */
     internal var toolbarBottom = 0
-
-    /** Frame-metrics listener; created in init with the activity window. */
     private lateinit var frameMetricsWatcher: FrameMetricsWatcher
-
-    /** Finished-stroke drawing surface. */
     private val canvas = InkCanvasView(context)
-
-    /** Live (in-progress) stroke drawing surface. */
     private val liveView = LiveStrokeView(context)
-
-    /** Top chrome (Material 3 bar + tool toggle row). */
     private lateinit var chrome: AppChrome
-
-    /** Touch / gesture state machine. */
     private lateinit var touchController: PageTouchController
-
-    /** True while a gesture started on the toolbar; the toolbar gets every event until UP/CANCEL. */
     private var toolbarGesture = false
 
     /** Gallery save request code forwarded to [MainActivity]. */
@@ -92,8 +58,8 @@ class PageView @JvmOverloads constructor(
         const val GALLERY_SAVE_REQUEST_CODE: Int = 1001
     }
 
-    /** Owns the live-stroke surface and prediction controller. */
-    private val liveController = LiveStrokeController(context, renderer, liveView, transform, frontBufferSurfaceFactory)
+    /** Owns the live-stroke surface and prediction controller. Initialized in [init] after [frontBufferSurfaceFactory] can be set. */
+    private lateinit var liveController: LiveStrokeController
 
     init {
         setBackgroundColor(ContextCompat.getColor(context, R.color.paper_color))
@@ -104,6 +70,16 @@ class PageView @JvmOverloads constructor(
         canvas.bind(renderer)
         addView(canvas)
         addView(liveView)
+
+        // Attach the front-buffered surface's view to the hierarchy.
+        frontBufferHolder.attachTo(this)
+
+        // Owns the live-stroke surface and prediction controller. Created here
+        // (not as a property initializer) so frontBufferSurfaceFactory can be set
+        // before the first surface is created (Issue #9).
+        liveController = LiveStrokeController(
+            context, renderer, liveView, transform, frontBufferHolder.currentFactory
+        )
 
         // Hidden text input for edit sessions, under the chrome so its
         // 1x1 px can never steal a touch from a button.
@@ -223,10 +199,7 @@ class PageView @JvmOverloads constructor(
             scheduleAutosave()
         }
 
-
-        // Warm up the math engine (library init + a trivial parse) on a
-        // background thread; when ready, lay out all loaded math items and
-        // (re)layout any palette buttons that were created before ready.
+        // Warm up the math engine (library init + a trivial parse) on a background thread.
         mathEngine.warmUp(context) {
             renderer.layoutMathItems()
             canvas.invalidate()

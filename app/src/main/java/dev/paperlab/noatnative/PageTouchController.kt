@@ -45,6 +45,10 @@ class PageTouchController(
     /** Number of captured live points already handed to [liveSurface] this stroke. */
     private var livePointCount = 0
 
+    /** Last captured PEN point (page units), used to record ACTION_CANCEL on gesture cancellation. */
+    private var lastLiveX = 0f
+    private var lastLiveY = 0f
+
     /** The active tool; set by PageView when the toolbar cycles it. */
     var tool: Tool = Tool.PEN
     var eraserRadiusPageUnits: Float = 0f
@@ -91,10 +95,9 @@ class PageTouchController(
                 if (state == State.SINGLE) {
                     // A second finger down while drawing: discard the live
                     // stroke (or pending erase) and switch to two-finger mode.
-                    cancelCurrent()
+                    cancelCurrent(event.eventTime)
                     active = false
                     state = State.MULTI
-                    liveController.cancelStroke()
                     livePointCount = 0
                 }
                 // Re-baseline so the first two-finger move does not jump.
@@ -133,7 +136,7 @@ class PageTouchController(
                     prevFocal = null
                     return true
                 }
-                cancelCurrent()
+                cancelCurrent(event.eventTime)
                 active = false
                 state = State.IDLE
                 prevFocal = null
@@ -164,7 +167,10 @@ class PageTouchController(
             val firstByte = (renderer as? CanvasStrokeRenderer)?.capturedPointsInRange(0, 1)?.firstOrNull()?.widthByte
                 ?: SpeedWidth.BASE_BYTE
             liveController.beginStroke(page.x, page.y, firstByte)
+            liveController.recordPoint(event.eventTime, page.x, page.y, MotionEvent.ACTION_DOWN)
             livePointCount = 1
+            lastLiveX = page.x
+            lastLiveY = page.y
             canvas.onLivePathChanged()
         }
     }
@@ -204,17 +210,20 @@ class PageTouchController(
                 for (i in 0 until event.historySize) {
                     val hp = pageOfHistorical(event, i)
                     renderer.addPoint(PointF(hp.x, hp.y), event.getHistoricalEventTime(i))
-                    liveController.recordPoint(event.getHistoricalEventTime(i), hp.x, hp.y)
+                    liveController.recordPoint(event.getHistoricalEventTime(i), hp.x, hp.y, MotionEvent.ACTION_MOVE)
                     livePointCount++
+                    lastLiveX = hp.x
+                    lastLiveY = hp.y
                 }
                 val cp = pageOf(event, 0)
                 renderer.addPoint(PointF(cp.x, cp.y), event.eventTime)
-                liveController.recordPoint(event.eventTime, cp.x, cp.y)
+                liveController.recordPoint(event.eventTime, cp.x, cp.y, MotionEvent.ACTION_MOVE)
                 livePointCount++
+                lastLiveX = cp.x
+                lastLiveY = cp.y
                 // Feed the live surface only the newly captured segments.
                 val newPoints = (renderer as? CanvasStrokeRenderer)
                     ?.capturedPointsInRange(start, livePointCount)
-                    ?.map { floatArrayOf(it.x, it.y, it.widthByte.toFloat()) }
                     ?: emptyList()
                 liveController.appendPoints(newPoints)
                 canvas.onLivePathChanged()
@@ -244,13 +253,14 @@ class PageTouchController(
                 // points are clipped on draw. Never leave an in-progress stroke
                 // uncommitted and uncancelled.
                 renderer.addPoint(PointF(page.x, page.y), event.eventTime)
-                liveController.recordPoint(event.eventTime, page.x, page.y)
+                liveController.recordPoint(event.eventTime, page.x, page.y, MotionEvent.ACTION_UP)
                 livePointCount++
+                lastLiveX = page.x
+                lastLiveY = page.y
                 // Feed the live surface the final up-point before committing so
                 // the stroke tail doesn't stop one segment short under the finger.
                 val finalPoints = (renderer as? CanvasStrokeRenderer)
                     ?.capturedPointsInRange(livePointCount - 1, livePointCount)
-                    ?.map { floatArrayOf(it.x, it.y, it.widthByte.toFloat()) }
                     ?: emptyList()
                 liveController.appendPoints(finalPoints)
                 renderer.commitStroke(event.eventTime)
@@ -287,18 +297,25 @@ class PageTouchController(
      * canvas invalidation helpers). Clears the live stroke and invalidates
      * both views.
      */
-    private fun cancelCurrent() {
+    private fun cancelCurrent(eventTimeMs: Long) {
         when (tool) {
             Tool.ERASER -> {
                 val restored = renderer.cancelErase()
                 canvas.invalidateStrokes(restored.strokes)
                 canvas.invalidateTexts(restored.texts)
             }
-            Tool.PEN -> renderer.cancelStroke()
+            Tool.PEN -> {
+                renderer.cancelStroke()
+                // Report the cancellation to the predictor so it drops its
+                // gesture state instead of treating the stroke as ongoing.
+                liveController.recordPoint(eventTimeMs, lastLiveX, lastLiveY, MotionEvent.ACTION_CANCEL)
+            }
             Tool.TEXT, Tool.MATH -> {} // nothing is in progress in the TEXT / MATH tool
         }
         liveController.cancelStroke()
         livePointCount = 0
+        lastLiveX = 0f
+        lastLiveY = 0f
         liveView.clearLiveStroke()
         canvas.invalidate()
     }

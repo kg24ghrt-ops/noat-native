@@ -22,18 +22,18 @@ interface LiveStrokeSurface {
     fun begin(pointX: Float, pointY: Float, widthByte: Int)
 
     /**
-     * Appends newly captured points since the previous append. Each [FloatArray] is
+     * Appends newly captured points since the previous append. Each [LivePoint] is
      * (pageX, pageY, widthByte) in page units; the width byte comes from F1's [SpeedWidth].
      * The surface renders only these new points — it never replays earlier ones.
      */
-    fun append(points: List<FloatArray>)
+    fun append(points: List<LivePoint>)
 
     /**
-     * Replaces the predicted tail with [predictedPoints] (page-space points, width byte 128 =
-     * base width) or clears it when null. Called once per frame. Predicted points are never
-     * stored in the stroke.
+     * Replaces the predicted tail with [predictedPoints] (page-space [LivePoint]s,
+     * width byte 128 = base width) or clears it when null/empty. Called once per frame.
+     * Predicted points are never stored in the stroke.
      */
-    fun setPredicted(predictedPoints: List<FloatArray>?)
+    fun setPredicted(predictedPoints: List<LivePoint>?)
 
     /** Hands the finished stroke to the surface so it can draw it in the same frame the normal
      *  view draws the finished stroke (no vanishing, no doubling). */

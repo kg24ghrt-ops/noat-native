@@ -95,4 +95,22 @@ public class LiveSegmentQueueTest {
         assertEquals(30f, polled.endX, 0.001f)
         assertEquals(40f, polled.endY, 0.001f)
     }
+
+    @Test
+    public fun offerFailureIsExplicitAndNeverSilentlyDropsWithoutReturn() {
+        // Issue #7: queue insertion failure is communicated via the Boolean return.
+        // Callers must check the return value; FrontBufferedLiveSurface retains
+        // overflow segments in overflowSegments so they are still drawn.
+        val q = LiveSegmentQueue(1)
+        assertTrue(q.offer(PageSegment(0f, 0f, 1f, 1f)))
+        assertTrue(q.isFull)
+        val rejected = q.offer(PageSegment(2f, 2f, 3f, 3f))
+        assertFalse("queue-full offer must return false", rejected)
+        assertEquals(1, q.size)
+        // The rejected segment is NOT in the queue — the caller must handle it
+        // (backpressure, overflow buffer, or diagnostic). Silent discard is impossible
+        // because the return value is the only signal.
+        assertEquals(PageSegment(0f, 0f, 1f, 1f), q.poll())
+        assertNull(q.poll())
+    }
 }
