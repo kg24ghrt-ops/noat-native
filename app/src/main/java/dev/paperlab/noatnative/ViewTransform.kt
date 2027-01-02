@@ -9,13 +9,13 @@ package dev.paperlab.noatnative
  * (tx, ty) is the screen position of page origin (0, 0). Scale is screen px
  * per page unit. No Android types: pure Kotlin, unit-testable on the JVM.
  */
-class ViewTransform {
+class ViewTransform : TransformProvider {
     /** Screen px per page unit. */
-    var scale: Float = 1f
+    override var scale: Float = 1f
     /** Screen X of page X = 0. */
-    var tx: Float = 0f
+    override var tx: Float = 0f
     /** Screen Y of page Y = 0. */
-    var ty: Float = 0f
+    override var ty: Float = 0f
 
     /** True once the first fit-width transform has been applied. */
     var fitted: Boolean = false

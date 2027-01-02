@@ -79,4 +79,38 @@ public class LiveSegmentQueueTest {
         }
         assertTrue("capacity 0 must throw", threw)
     }
+
+    @Test
+    public fun segmentWidthBytesPreservedThroughQueue() {
+        // Width bytes flow from captured points into PageSegment and survive
+        // offer/poll — the render thread draws variable width, not BASE_BYTE.
+        val seg = PageSegment(10f, 20f, 30f, 40f, startWidth = 200, endWidth = 255)
+        val q = LiveSegmentQueue(4)
+        assertTrue(q.offer(seg))
+        val polled = q.poll()!!
+        assertEquals(200, polled.startWidth)
+        assertEquals(255, polled.endWidth)
+        assertEquals(10f, polled.startX, 0.001f)
+        assertEquals(20f, polled.startY, 0.001f)
+        assertEquals(30f, polled.endX, 0.001f)
+        assertEquals(40f, polled.endY, 0.001f)
+    }
+
+    @Test
+    public fun offerFailureIsExplicitAndNeverSilentlyDropsWithoutReturn() {
+        // Issue #7: queue insertion failure is communicated via the Boolean return.
+        // Callers must check the return value; FrontBufferedLiveSurface retains
+        // overflow segments in overflowSegments so they are still drawn.
+        val q = LiveSegmentQueue(1)
+        assertTrue(q.offer(PageSegment(0f, 0f, 1f, 1f)))
+        assertTrue(q.isFull)
+        val rejected = q.offer(PageSegment(2f, 2f, 3f, 3f))
+        assertFalse("queue-full offer must return false", rejected)
+        assertEquals(1, q.size)
+        // The rejected segment is NOT in the queue — the caller must handle it
+        // (backpressure, overflow buffer, or diagnostic). Silent discard is impossible
+        // because the return value is the only signal.
+        assertEquals(PageSegment(0f, 0f, 1f, 1f), q.poll())
+        assertNull(q.poll())
+    }
 }

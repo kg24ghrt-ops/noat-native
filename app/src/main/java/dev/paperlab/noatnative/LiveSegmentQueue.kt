@@ -1,10 +1,20 @@
 package dev.paperlab.noatnative
 
 /**
- * One page-space segment of the live stroke, from [start] to [end] (page units).
+ * One page-space segment of the live stroke, from [start] to [end] (page units),
+ * with the F1 speed-width byte at each end ([startWidth], [endWidth]).
  * Pure Kotlin: no Android types, fully unit-testable on a plain JVM.
  */
-data class PageSegment(val startX: Float, val startY: Float, val endX: Float, val endY: Float)
+data class PageSegment(
+    val startX: Float,
+    val startY: Float,
+    val endX: Float,
+    val endY: Float,
+    /** Speed-width byte (0..255) at the start point; defaults to base width. */
+    val startWidth: Int = SpeedWidth.BASE_BYTE,
+    /** Speed-width byte (0..255) at the end point; defaults to base width. */
+    val endWidth: Int = SpeedWidth.BASE_BYTE
+)
 
 /**
  * Thread-safe single-producer/single-consumer queue of [PageSegment]s.

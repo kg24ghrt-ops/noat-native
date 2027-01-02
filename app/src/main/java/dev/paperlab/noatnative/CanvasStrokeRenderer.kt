@@ -9,29 +9,30 @@ import android.graphics.RectF
 import android.os.SystemClock
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sqrt
 
 /**
  * Canvas-backed [StrokeRenderer] over plain Android Canvas.
  *
  * Finished strokes live in [StrokeStore] as retained geometry built once at
- * commit time from the Ramer–Douglas–Peucker simplified point list
- * ([Simplify], tolerance [SIMPLIFY_TOLERANCE_PT] page units; first and last
- * points kept), via [StrokeBuilder] (outline paths, bounds, [DrawChunk]s of
+ * commit time from the kept point list maintained incrementally by
+ * [KeptPointFilter] (tolerance [SIMPLIFY_TOLERANCE_PT] page units; the first
+ * point is always kept), via [StrokeBuilder] (outline paths, bounds, [DrawChunk]s of
  * max extent [CHUNK_MAX_EXTENT_PT] page units for per-chunk culling). Each
  * stroke is drawn as a variable-width outline (one retained [Path] per chunk,
  * FILL + antialiasing) whose bounds are inflated by the chunk's maximum half
  * width. Typed text and math live in the same store; their drawing is
  * delegated to [CanvasTextDrawer]. [drawFinished] draws each chunk whose
  * bounds intersect the canvas clip (using [Canvas.getClipBounds], which works
- * on all API levels), skipping the rest. The live stroke is rebuilt from the
- * same kept points used at commit, so the stroke does not change shape when it
- * finishes; only kept points are rebuilt per event (not raw points), avoiding
- * O(n^2) over all captured points.
+ * on all API levels), skipping the rest. The live stroke reuses the
+ * kept points used at commit, so the stroke does not change shape on lift.
  *
- * All coordinates are page units (B5 PDF points). The canvas is expected to
+ * [keptPointsInRange] / [keptPointCount] are the only live streams exposed:
+ * they are exactly the kept points used at commit. The raw stream never
+ * reaches the surfaces.
+ *
+ * Coordinates are page units (B5 PDF points). The canvas is expected to
  * already carry the [ViewTransform] when [drawFinished] / [drawText] is
- * called; [Canvas.getClipBounds] then returns page coordinates, so culling
+ * called; [Canvas.getClipBounds] returns page coordinates, so culling
  * works.
  */
 class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer {
@@ -41,23 +42,21 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
     private val livePoints = ArrayList<PointF>()
     /** Per-point width bytes, parallel to [livePoints]. */
     private val liveWidths = ArrayList<Int>()
-    /** Simplified kept points (same set used at commit), used to build the live outline. */
-    private val liveKeptPoints = ArrayList<PointF>()
-    /** Width bytes parallel to [liveKeptPoints]. */
-    private val liveKeptWidths = ArrayList<Int>()
+    /** Kept points (subset used at commit) maintained by the shared filter, used to build the live outline. */
+    private val keptFilter = KeptPointFilter()
     private val widthTracker = WidthTracker()
     private val color = 0xFF000000.toInt()
     private val width = PEN_WIDTH_PT
     /** Maximum stroke width (1.4x base) used to outset the live-stroke dirty rect. */
     private val maxWidthPt = SpeedWidth.MAX * PEN_WIDTH_PT
 
-    /** Bounds of points added since the last [takeDirtyBounds], expanded by [width]. */
+    /** Bounds of points added since [takeDirtyBounds], expanded by width. */
     private val dirtyBounds = RectF()
 
     /** Reused clip rect for the per-frame culling test (no per-stroke allocation). */
     private val clipRect = Rect()
 
-    /** Last live-stroke point, used to seed the dirty rect after [takeDirtyBounds]. */
+    /** Last live point; seeds the dirty rect after [takeDirtyBounds]. */
     private var lastLivePoint: PointF? = null
 
     private val finishedPaint = Paint().apply {
@@ -76,16 +75,14 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         livePath.reset()
         livePoints.clear()
         liveWidths.clear()
-        liveKeptPoints.clear()
-        liveKeptWidths.clear()
+        keptFilter.reset()
         widthTracker.reset()
         dirtyBounds.setEmpty()
         lastLivePoint = point
         val firstByte = widthTracker.add(point.x, point.y, eventTime)
         livePoints.add(point)
         liveWidths.add(firstByte)
-        liveKeptPoints.add(point)
-        liveKeptWidths.add(firstByte)
+        keptFilter.add(LivePoint(point.x, point.y, firstByte))
         rebuildLiveOutlineFromKept()
         expandDirty(point.x, point.y)
         // NOTE: do NOT clear redo here. add() on commit clears redo, so a
@@ -98,15 +95,11 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         liveWidths.add(byte)
         lastLivePoint = point
         expandDirty(point.x, point.y)
-        // Incremental simplification: keep the point if it is far enough from
-        // the last kept point. This keeps the live outline aligned with the
-        // kept points used at commit, so the stroke does not change shape on lift.
-        val lastKept = liveKeptPoints.last()
-        val dx = point.x - lastKept.x
-        val dy = point.y - lastKept.y
-        if (sqrt(dx * dx + dy * dy) > SIMPLIFY_TOLERANCE_PT) {
-            liveKeptPoints.add(point)
-            liveKeptWidths.add(byte)
+        // Incremental simplification via the shared filter: keep the point if
+        // it is far enough from the last kept point. This keeps the live
+        // outline aligned with the kept points used at commit, so the stroke
+        // does not change shape on lift.
+        if (keptFilter.add(LivePoint(point.x, point.y, byte))) {
             // Rebuild the live outline from the kept points only (not raw points).
             // This is O(k) per kept-point addition where k is kept count — not
             // O(n) per raw point — and uses the same [StrokeBuilder.buildOutlinePath]
@@ -119,14 +112,15 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         inputDelayMs = SystemClock.uptimeMillis() - eventTime
         if (!livePath.isEmpty) {
             // The live outline was built from the same kept points
-            // ([liveKeptPoints]/[liveKeptWidths]) via [rebuildLiveOutlineFromKept],
+            // ([KeptPointFilter.keptPoints]) via [rebuildLiveOutlineFromKept],
             // so [StrokeBuilder.geometry] produces identical geometry — lift is a
             // visual no-op.
-            val kept = liveKeptPoints
-            val keptWidths = liveKeptWidths
+            val kept = keptFilter.keptPoints
+            val keptPoints = kept.map { PointF(it.x, it.y) }
+            val keptWidths = kept.map { it.widthByte }
             store.add(
                 StrokeBuilder.geometry(
-                    kept,
+                    keptPoints,
                     keptWidths,
                     color,
                     width,
@@ -140,8 +134,7 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         livePath.reset()
         livePoints.clear()
         liveWidths.clear()
-        liveKeptPoints.clear()
-        liveKeptWidths.clear()
+        keptFilter.reset()
         widthTracker.reset()
         lastLivePoint = null
         dirtyBounds.setEmpty()
@@ -151,6 +144,9 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         store.clear()
         livePath.reset()
         livePoints.clear()
+        liveWidths.clear()
+        keptFilter.reset()
+        widthTracker.reset()
         lastLivePoint = null
         dirtyBounds.setEmpty()
         pendingErase.clear()
@@ -168,8 +164,7 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         livePath.reset()
         livePoints.clear()
         liveWidths.clear()
-        liveKeptPoints.clear()
-        liveKeptWidths.clear()
+        keptFilter.reset()
         widthTracker.reset()
         lastLivePoint = null
         dirtyBounds.setEmpty()
@@ -179,7 +174,6 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
     private val pendingErase = mutableListOf<FinishedStrokeGeometry>()
     /** Text items hit by the current eraser drag, awaiting [completeErase]. */
     private val pendingEraseTexts = mutableListOf<TextItem>()
-
 
     override val canUndo: Boolean
         get() = store.canUndo
@@ -205,8 +199,7 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         store.markSavedIfRevision(capturedRevision)
     }
 
-    override val textItems: List<TextItem>
-        get() = store.texts
+    override val textItems: List<TextItem>        get() = store.texts
 
     override fun addText(item: TextItem) {
         // The layout was computed once by the caller (commit); retained as-is.
@@ -286,13 +279,7 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         texts = store.texts.toList()
     )
 
-    /**
-     * Rebuilds finished strokes from [strokes] and text items from [texts].
-     * Each loaded text item gets its wrapped-line layout computed once here
-     * via [CanvasTextDrawer]; math items get their formula box via
-     * [CanvasTextDrawer.layoutMathItems] once the engine is ready. Without
-     * adding history entries; marks the page as saved.
-     */
+    /** Rebuilds finished strokes and text items; layouts math once the engine is ready; marks the page saved. */
     override fun loadPage(strokes: List<StrokeData>, texts: List<TextItem>) {
         // .noat stores only the simplified points, so raw == kept for loaded strokes.
         pointCountRawTotal = 0
@@ -316,13 +303,25 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
     }
 
     override val inProgressPath: Path        get() = livePath
-
     override val lastInputDelayMs: Long
         get() = inputDelayMs
 
+    /** Number of kept points currently in the live kept stream (the stream committed at lift). */
+    val keptPointCount: Int
+        get() = keptFilter.keptCount
+
+    /**
+     * Kept points with width bytes (page units) in [fromIndex, toIndex), clamped to the
+     * current kept count — the SAME kept stream used at commit, for the live surface to
+     * append. Raw points are intentionally not exposed; the live surface must render the
+     * canonical kept geometry.
+     */
+    fun keptPointsInRange(fromIndex: Int, toIndex: Int): List<LivePoint> {
+        return keptFilter.pointsInRange(fromIndex, toIndex)
+    }
+
     override val pointCountRaw: Int
         get() = pointCountRawTotal
-
     override val pointCountKept: Int
         get() = pointCountKeptTotal
 
@@ -379,11 +378,14 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         }
     }
 
-    /** Rebuilds the live outline from kept points (not raw points) using [StrokeBuilder.buildOutlinePath] — the same builder as commit — so the stroke does not change shape on lift. */
+    /** Rebuilds the live outline from kept points using the same builder as commit — the stroke does not change shape on lift. */
     private fun rebuildLiveOutlineFromKept() {
         livePath.reset()
-        if (liveKeptPoints.isEmpty()) return
-        livePath.addPath(StrokeBuilder.buildOutlinePath(liveKeptPoints, liveKeptWidths))
+        val kept = keptFilter.keptPoints
+        if (kept.isEmpty()) return
+        val pts = kept.map { PointF(it.x, it.y) }
+        val widths = kept.map { it.widthByte }
+        livePath.addPath(StrokeBuilder.buildOutlinePath(pts, widths))
     }
 
     /** True when [clip] (a [Rect]) and [bounds] (a [RectF]) overlap. No allocation. */

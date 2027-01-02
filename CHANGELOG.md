@@ -1,5 +1,66 @@
 # Changelog
 
+## 1.14.1 (2026-12-31) — Low-latency ink: review fixes
+
+### Fixed
+- **Critical: Predicted-point data format mismatch.** The prediction engine now returns `LivePoint(x, y, widthByte)` instead of a bare two-element `FloatArray`, so `FrontBufferedLiveSurface` never reads a missing third element (`ArrayIndexOutOfBoundsException`). `PageSegment` and all surfaces use `LivePoint` consistently.
+- **Critical: Long strokes losing older sections.** `setPredicted` no longer sets `clearPending`; the front buffer retains all captured points. Only the predicted-tail screen region is cleared before redrawing the tail, so historical sections stay visible.
+- **Critical: Missing third element in `pageOf()`**. `MotionEventPredictionEngine.pageOf` returns a `LivePoint` with base width byte (128), matching the renderer's expectation of `(x, y, widthByte)`.
+- **High: Live stroke width not scaled by zoom.** `LiveStrokeDrawer.drawSegment` and `drawPoint` now multiply the page-space half-width by `provider.scale`, so live width matches committed width at any zoom level.
+- **High: MotionEvent prediction lifecycle.** `recordPoint` now takes the action (`ACTION_DOWN`/`ACTION_MOVE`/`ACTION_UP`/`ACTION_CANCEL`), preserves the original `downTime` (time of the first `ACTION_DOWN`), and records the complete gesture lifecycle instead of synthesizing only `ACTION_MOVE` with `downTime = eventTime`.
+- **High: Live/committed geometry consistency.** `FrontBufferedLiveSurface` now builds its live outline via `StrokeBuilder.buildOutlinePath` (the same pipeline as committed strokes via `StrokeOutline` + `StrokeBuilder`), using smoothed normals, quadratic joins and round caps — so the stroke does not change shape at commit.
+- **Medium: First point not rendered immediately.** `FrontBufferedLiveSurface.drawFullOutline` renders a single captured point as a filled round dot, so very short strokes and taps are visible during live rendering.
+- **Medium: Queue overflow could leak memory.** The bounded `LiveSegmentQueue` was never drained on the render thread, so after 256 segments every `offer` failed and rejected segments piled up in an unread `overflowSegments` list (unbounded growth within a stroke). The queue was removed from the render path: `capturedPoints` is the authoritative list and `drawIncremental` redraws only new points via a `lastDrawnCount` high-water mark, so no queue can overflow, nothing is silently dropped, and the input thread is never blocked.
+- **Medium: Prediction fallback lifecycle.** `LiveStrokeController.switchToLegacy` detaches the failure callback before replaying the in-progress stroke, making fallback idempotent and preventing re-entrant switches. Only one rendering path owns the active stroke.
+- **Medium: Front-buffer view attachment.** `FrontBufferSurfaceHolder` creates the `FrontBufferedLiveSurface` eagerly, attaches its view to `PageView`'s hierarchy, and exposes a factory shared with `LiveStrokeController`. The surface is created lazily on first stroke so the factory can be wired first. `begin` shows the view (`VISIBLE`); `commit`/`cancel`/`release` hide it (`GONE`), so the low-latency surface is actually shown during a stroke on API 29+.
+- **Ghost line alongside the stroke while drawing.** Two defects: (1) the live stroke was rendered twice on API 29+ — by `LiveStrokeView` (below) and by the front-buffer `LowLatencyCanvasView` (above) with no coordination; `LiveStrokeController` now hides `liveView` for the duration of a front-buffer stroke and restores it on commit/cancel/release and on fallback to the legacy surface, so the front buffer is the single live-render source. (2) The predicted tail, drawn ahead of the finger from the last captured point plus predictor output, swings wide of the true trajectory on curves and direction changes and reads as a second temporary (vanishes on lift) ghost line — a measured report on Xiaomi Civi 3 (Dimensity 8200 Ultra, Mali-G610, Android 15). The prediction kill switch `ENABLE_PREDICTION` is now `false` for 1.14.1 (reversible; the predictor machinery is kept and pinned by tests) until prediction is re-validated on device.
+
+
+- **Critical: Prediction clear erased captured ink.** The predicted-tail region was cleared with `canvas.drawRect(bounds, CLEAR)` and never redrawn, cutting rectangular holes (and tail notches at the stroke's end) into captured stroke pixels — especially visible on curved and self-crossing strokes. The front buffer now tracks every drawn captured-ink batch page-space via the new `CapturedInkTracker`; clearing the tail rectangle is always followed by a clipped redraw of exactly the intersecting captured batches (bounds inflated by max half width, plus a 2 px antialiasing margin shared by the clear, the clip and the page-space tracker query). Both clear sites (per-frame prediction update and prediction removal) restore captured ink. If the transform changed since ink was drawn, the surface falls back to a full clear+redraw instead of a stale clipped redraw.
+- **Critical: Live surface rendered raw points; committed stroke used kept points.** `FrontBufferedLiveSurface` rendered every raw MotionEvent point while `commitStroke()` built geometry from the simplified kept list, so the stroke visibly changed shape on lift. The kept stream is now extracted into the pure, JVM-testable `KeptPointFilter` (first point always kept, 0.2 pt distance-from-last-kept rule); the front buffer is fed exactly the kept slices that commit consumes (`keptPointsInRange` / `keptPointCount`), and the raw stream is no longer exposed to the surfaces. A sub-tolerance final ACTION_UP point is rejected consistently by both paths; the single-point dot and the lift-time geometry are now identical.
+- **Legacy fallback invalidation gap.** `LegacyLiveSurface` now expands the invalidated dirty rect over the whole segment between consecutive points (outset by the max full stroke width), not just the endpoints, so long fast segments cannot leave undrawn middle sections after a front-buffer failure replay.
+
+### Changed
+- `FrontBufferedLiveSurface` keeps a single front buffer (no second prediction layer): clipping a redraw to the tail rect costs O(batch) and preserves the write-once captured buffer. KDoc drift corrected (incremental greedy filter with 0.2 pt tolerance, not RDP at 0.4 px).
+- `PredictionController.predictOncePerFrame` / `recordPoint` no-op for this release via the kill switch; prediction recording and tail drawing can be re-enabled by setting `ENABLE_PREDICTION = true` after on-device validation. `LiveStrokeView` (legacy lane) is hidden during front-buffered strokes.
+
+### Tests
+- `PredictionControllerTest` (kill switch off for release pinned; enabled path exercised via the injectable `enabled` seam; disabled predictor records/predicts nothing and draws no tail).
+- `KeptPointFilterTest` (dense/rejected input, sparse retention, width-byte alignment, sharp turns, gentle curves, ACTION_UP handling, slice accumulation == commit stream, live-vs-commit outline equality via `StrokeOutline.build`, single-point taps).
+- `CapturedInkTrackerTest` (tail rect overlapping older captured batches, curved and self-crossing strokes, repeated prediction replacement, prediction-becomes-capture, predict removal before commit, unified clear/clip/query region, carry-over batch geometry, transform-stamp staleness, single-point batches).
+- `LivePointTest` (consistent 3-component point representation).
+- Added multi-scale screen-position + width-scaling tests in `LiveStrokeDrawerTest` (stroke width consistent at zoom 1x/2x/3x/5x).
+- Added long-stroke window-bounding tests in `PredictionWindowTest`.
+- Added queue-failure-return test in `LiveSegmentQueueTest`.
+- Added prediction lifecycle tests (DOWN/MOVE/UP actions) in `PredictionControllerTest`.
+
+## 1.14.0 (2026-12-31) — Low-latency live stroke
+
+### Added
+- Low-latency live stroke (F2): `FrontBufferedLiveSurface` renders the stroke under the
+  finger with minimal delay on API 29+ via `androidx.graphics:graphics-core`
+  `LowLatencyCanvasView`, drawing into a front buffer that appears immediately under
+  the finger. `androidx.input:input-motionprediction:1.0.0` `MotionEventPredictor`
+  predicts the tail so the stroke keeps drawing slightly ahead of the finger.
+- `LiveStrokeSurface` contract + `TransformProvider` and `LivePoint` data types: one
+  surface per live stroke; `begin`/`append`/`setPredicted`/`commit`/`cancel`/`release`.
+  `TransformProvider` supplies the current `ViewTransform` (scale, tx, ty) read at draw
+  time; all coordinates stay in page space until converted at draw time.
+- `LiveStrokeDrawer`: shared drawing code — uses the same paint, width rule
+  (`SpeedWidth.byteToWidthPt`) and smoothing as committed strokes from F1, converting
+  page-space segments to screen-space outline drawing. One reusable Path/Paint.
+- `LiveSegmentQueue` (thread-safe SPSC queue of page-space segments), `PredictionWindow`
+  (bounded recent window + predicted tail per frame) and `LiveSurfaceSelector` (FRONT_BUFFERED / LEGACY)
+  were added in the prep/latency PR; they are wired into this PR's front-buffer surface.
+- Devices below API 29 (or when the front buffer fails) keep the existing `LiveStrokeView`
+  path unchanged; a render-thread exception is caught, reported once via `onFailure`,
+  and the surface falls back to the legacy surface for the rest of the process.
+
+### Changed
+- `versionCode` 28, `versionName` 1.14.0.
+- `docs/THIRD_PARTY.md`: added `androidx.graphics:graphics-core:1.0.0` and
+  `androidx.input:input-motionprediction:1.0.0` (both Apache 2.0).
+
 ## 1.13.0 (2026-12-31) — Smooth speed-width ink
 
 ### Added

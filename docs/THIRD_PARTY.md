@@ -34,3 +34,21 @@
 - **License**: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
 - **How we use it**: `Theme.Material3.DayNight.NoActionBar` with a fallback seed palette (light and dark) plus `DynamicColors.applyToActivitiesIfAvailable` for wallpaper-derived Material You color on Android 12+. Chrome (toolbar, tool toggle, chips, dialogs) uses theme attributes (`colorSurface`, `colorOnSurface`, ...); the page paper and ink are not derived from the theme. `MaterialAlertDialog` confirms the destructive Clear action.
 - **Scope**: added in version 1.12.0.
+
+## androidx.graphics:graphics-core 1.0.0
+
+- **Purpose**: `LowLatencyCanvasView` for the front-buffered live stroke (F2, API 29+), so the stroke under the finger appears with minimal latency. Devices below API 29 keep the existing live-view path unchanged.
+- **Home**: https://developer.android.com/jetpack/androidx/releases/graphics
+- **Maven coordinates**: `androidx.graphics:graphics-core:1.0.0` (google())
+- **License**: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+- **How we use it**: [FrontBufferedLiveSurface] (dev.paperlab.noatnative.FrontBufferedLiveSurface) owns a `LowLatencyCanvasView` (the class is `final`, so it uses composition) and draws the live stroke into its front buffer via the `setRenderCallback` / `onDrawFrontBufferedLayer` callback. The view is same-size, transparent and not hit-testable, so touches still reach [PageView].
+- **Scope**: added in version 1.14.0.
+
+## androidx.input:input-motionprediction 1.0.0
+
+- **Purpose**: `MotionEventPredictor` for predicting the live stroke's tail points (F2), reducing perceived input-to-render latency.
+- **Home**: https://developer.android.com/jetpack/androidx/releases/input
+- **Maven coordinates**: `androidx.input:input-motionprediction:1.0.0` (google())
+- **License**: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+- **How we use it**: the touch flow runs `MotionEventPredictor` on captured points and passes the predicted tail to `LiveStrokeSurface.setPredicted`; [PredictionWindow] bounds the recent window plus predicted tail per frame.
+- **Scope**: added in version 1.14.0.
