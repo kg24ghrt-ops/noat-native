@@ -109,12 +109,14 @@ class PageInsets(
      * bottom padding includes the IME). For math edits [extraTopPt] (the
      * formula box's height above the baseline, page units) is added to the
      * top margin so the whole box, not just its baseline, stays visible.
+     * The edited line stays below the selection action row while it is shown.
      * The edited line must stay above the palette/Unicode row whose height is
      * [paletteBottomInsetPx]. No-op when already visible.
      */
     fun ensureLineVisible(lineIndex: Int, extraTopPt: Float) {
         val marginPx = EDIT_LINE_MARGIN_DP * view.resources.displayMetrics.density
-        val topScreen = view.toolbarBottom + marginPx + extraTopPt * view.transform.scale
+        val contentTop = (view.toolbarBottom + view.actionRowHeightPx).toFloat()
+        val topScreen = contentTop + marginPx + extraTopPt * view.transform.scale
         // The edited line must end above the palette/Unicode row: subtract its
         // height from the bottom bound.
         val bottomScreen = bottomScreenPx(
@@ -129,7 +131,7 @@ class PageInsets(
         view.transform.clamp(
             view.viewportWidth.toFloat(),
             view.viewportHeight.toFloat(),
-            view.toolbarBottom.toFloat()
+            contentTop
         )
         view.applyTransform()
         view.transform.userTransformed = true

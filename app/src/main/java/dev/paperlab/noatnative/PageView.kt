@@ -1,7 +1,9 @@
 package dev.paperlab.noatnative
 import android.app.Activity
+import android.content.ClipboardManager
 import android.content.Context
 import android.util.AttributeSet
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -54,9 +56,11 @@ class PageView @JvmOverloads constructor(
     internal val canvas = InkCanvasView(context)
     internal val liveView = LiveStrokeView(context)
     private lateinit var chrome: AppChrome
+    private lateinit var editActionRow: TextEditActionRow
     internal lateinit var touchController: PageTouchController
     private var toolbarGesture = false
 
+    private val primaryClipListener = ClipboardManager.OnPrimaryClipChangedListener { updateActionRowState() }
     /** Gallery save request code forwarded to [MainActivity]. */
     companion object {
         const val GALLERY_SAVE_REQUEST_CODE: Int = 1001
@@ -103,6 +107,9 @@ class PageView @JvmOverloads constructor(
             onEditingChanged = { refreshPalette() }
         )
         addView(editController.inputView)
+        editController.onSelectionChanged = { updateActionRowState() }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.addPrimaryClipChangedListener(primaryClipListener)
 
         chrome = AppChrome(
             context,
@@ -165,6 +172,14 @@ class PageView @JvmOverloads constructor(
         addView(chrome)
         toolbarBottom = chrome.toolbarBottom
         canvas.toolbarBottom = toolbarBottom
+        // Selection action row (copy & paste support): shown below the chrome
+        // exactly while a TEXT/MATH edit session is open; owns its touches.
+        editActionRow = TextEditActionRow(context) { action -> onEditAction(action) }
+        addView(editActionRow, FrameLayout.LayoutParams(MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP
+            topMargin = toolbarBottom
+        })
+        editActionRow.visibility = View.GONE
         refreshChrome()
 
         // Math palette and TEXT Unicode row at the bottom content edge;
@@ -254,7 +269,7 @@ class PageView @JvmOverloads constructor(
         if (action == MotionEvent.ACTION_DOWN) {
             val x = event.x
             val y = event.y
-            toolbarGesture = chrome.hits(x, y) || mathPaletteController.hits(x, y)
+            toolbarGesture = chrome.hits(x, y) || mathPaletteController.hits(x, y) || editActionRow.hits(x, y)
         }
         val intercept = !toolbarGesture
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -266,6 +281,8 @@ class PageView @JvmOverloads constructor(
     /** Shows the palette for MATH sessions, the Unicode row for TEXT sessions. */
     private fun refreshPalette() {
         mathPaletteController.refresh(editController.editingKind)
+        editActionRow.visibility = if (editController.isEditing) View.VISIBLE else View.GONE
+        updateActionRowState()
         // The palette/row just appeared or changed height: re-pan the edited
         // line so it stays fully above it.
         pageInsets.setPaletteBottomAndReposition()
@@ -288,6 +305,8 @@ class PageView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+            ?.removePrimaryClipChangedListener(primaryClipListener)
         liveController.release()
     }
 
@@ -324,6 +343,34 @@ class PageView @JvmOverloads constructor(
 
     internal fun scheduleAutosave() {
         saver.schedule()
+    }
+
+    // --- selection action row ---
+
+    /** Height occupied by the selection action row while it is shown (0 otherwise); used by the inset math. */
+    internal val actionRowHeightPx: Int
+        get() = if (::editActionRow.isInitialized && editActionRow.visibility == View.VISIBLE && editActionRow.height > 0) {
+            editActionRow.height
+        } else {
+            0
+        }
+
+    private fun updateActionRowState() {
+        if (!::editActionRow.isInitialized) return
+        editActionRow.refreshState(
+            hasSelection = editController.hasSelection,
+            hasDraftText = editController.hasDraftText,
+            canPaste = TextClipboard.canPaste(context)
+        )
+    }
+
+    private fun onEditAction(action: TextEditActionRow.EditAction) {
+        when (action) {
+            TextEditActionRow.EditAction.SELECT_ALL -> editController.selectAllDraft()
+            TextEditActionRow.EditAction.CUT -> editController.cutSelection(context)
+            TextEditActionRow.EditAction.COPY -> editController.copySelection(context)
+            TextEditActionRow.EditAction.PASTE -> editController.pasteSelection(context)
+        }
     }
 
     // --- text tool ---

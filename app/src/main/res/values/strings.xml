@@ -8,6 +8,9 @@
     <string name="toolbar_text">Text</string>
     <string name="toolbar_math">Math</string>
     <string name="toolbar_copy">Copy</string>
+    <string name="edit_action_select_all">Select all</string>
+    <string name="edit_action_cut">Cut</string>
+    <string name="edit_action_paste">Paste</string>
     <string name="toolbar_save_gallery">Save to gallery</string>
     <string name="toolbar_clear">Clear page</string>
     <string name="gallery_saved">Saved to gallery</string>

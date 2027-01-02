@@ -25,7 +25,7 @@ internal fun PageView.refitOrClamp() {
     transform.refitOrClamp(
         viewportWidth.toFloat(),
         viewportHeight.toFloat(),
-        toolbarBottom.toFloat()
+        (toolbarBottom + actionRowHeightPx).toFloat()
     )
     applyTransform()
 }
@@ -51,7 +51,7 @@ fun PageView.applyTransform() {
 internal fun PageView.zoomAndPan(zoomX: Float, zoomY: Float, panX: Float, panY: Float, factor: Float) {
     transform.zoomAround(zoomX, zoomY, factor)
     transform.panBy(panX, panY)
-    transform.clamp(viewportWidth.toFloat(), viewportHeight.toFloat(), toolbarBottom.toFloat())
+    transform.clamp(viewportWidth.toFloat(), viewportHeight.toFloat(), (toolbarBottom + actionRowHeightPx).toFloat())
     applyTransform()
     transform.userTransformed = true
 }

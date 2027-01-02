@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.text.Editable
 import android.text.TextWatcher
+import android.text.TextPaint
 import android.util.Log
 import android.view.Window
 import android.view.inputmethod.InputMethodManager
@@ -31,6 +32,14 @@ import dev.paperlab.noatnative.math.insertSnippetPureWithRange
  * while editing (the host detects that and calls [commitIfOpen]). The session
  * is never left uncommitted and invisible: teardown happens before the store
  * is touched, and every path funnels into [commitIfOpen].
+ *
+ * Selection (copy & paste support): an open draft supports tap-to-place-caret,
+ * drag-to-select (via `DraftSelectionGesture` fed by the touch controller),
+ * long-press word selection, select-all and plain-text cut/copy/paste through
+ * `TextClipboard` (clipboard failures are swallowed, never thrown). MATH
+ * sessions select the LaTeX source; the copied text is the source itself.
+ * The selection is drawn by the canvas draft path (`DraftState`); [onSelectionChanged]
+ * fires after every draft push so the host can refresh the action row.
  *
  * The controller also owns the TEXT-tool tap targeting (topmost-first, 6 pt
  * expansion; otherwise a new clamped item) and pushes the draft state to the
@@ -96,6 +105,14 @@ class TextEditController(
     val hiddenOriginal: TextItem?
         get() = session?.original
 
+    /** The open edit session; extensions in TextEditSelection use it. */
+    internal val editingSession: EditSession?
+        get() = session
+
+    /** The shared typed-text paint (extensions measure with it). */
+    internal val typedPaint: TextPaint
+        get() = engine.paint
+
     /** The ruled line of the open edit (keyboard-aware panning), or null. */
     val editingLineIndex: Int?
         get() = session?.lineIndex
@@ -103,6 +120,12 @@ class TextEditController(
     /** The kind of the open edit (TEXT or MATH), or null when no session is open. */
     val editingKind: ItemKind?
         get() = session?.kind
+
+    /**
+     * Fired after every draft push (text change, selection move, session
+     * open/close). The host refreshes the selection action row from it.
+     */
+    var onSelectionChanged: () -> Unit = {}
 
     private val watcher = object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -289,14 +312,30 @@ class TextEditController(
         inputView.setSelection(res.newPos)
     }
 
+    /** The current selection bounds, normalized; null when the input carries none. */
+    internal fun selectionBounds(): Pair<Int, Int>? {
+        val a = inputView.selectionStart
+        val b = inputView.selectionEnd
+        if (a < 0 || b < 0) return null
+        return minOf(a, b) to maxOf(a, b)
+    }
+
     /** Pushes the current draft state to the canvas and redraws it. */
     private fun pushDraft() {
         canvas.draft = if (isEditing) {
-            DraftState(draftItem!!, caretIndex, hiddenOriginal)
+            val bounds = selectionBounds()
+            DraftState(
+                draftItem!!,
+                caretIndex,
+                hiddenOriginal,
+                selectionStart = bounds?.first ?: caretIndex,
+                selectionEnd = bounds?.second ?: caretIndex
+            )
         } else {
             null
         }
         canvas.invalidate()
+        onSelectionChanged()
     }
 
     /**
