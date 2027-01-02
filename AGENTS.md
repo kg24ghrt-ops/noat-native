@@ -95,6 +95,23 @@ this PR.
 - M4 — typed text: done. TEXT tool (tap to write/edit on the rules), one linear history over strokes AND text (add/replace/erase text), eraser hits text, `.noat` format v3 (text section after the strokes; v2 still readable, v1 rejected), shared screen/export draw path, keyboard-aware editing. Body items start at `TEXT_START_X_PT` (just inside the red margin line, `MARGIN_X_PT + 4`); margin-strip items start at `TEXT_MARGIN_START_X_PT`; tap targeting is by line band on the same side of the margin line, so a margin note and a body item can share one rule. No bitmap caches, no Rust.
 - M5 — typed math formulas: done (this PR). Math is a [TextItem] kind ([ItemKind.MATH], its [text] is LaTeX source) sharing the same store, single history, eraser and export as text. Typesetting is done by `ru.noties:jlatexmath-android:0.2.0` (GPL v2, see docs/THIRD_PARTY.md) through [MathEngine] only — a thin wrapper that warms up (font loading + a trivial parse) on a background thread without blocking, and lays out/draws only on the main thread after [MathEngine.isReady]. A MATH tool cycles in the toolbar (Pen -> Eraser -> Text -> Math -> Pen), a math helper row inserts LaTeX templates above the keyboard, invalid formulas fall back to plain source text, and `.noat` format v4 stores a per-item kind byte (v2/v3 still readable). No bitmap caches, no Rust.
 - **M5.1 — complete math palette: done (this PR).** The math helper row is replaced by a scrolling category chip row plus per-category button strips and an expanded grid toggle; 208 verified palette entries across 16 categories show standard printed notation through `MathEngine.draw` (never raw LaTeX commands), remember the last category in memory, and never let palette touches reach the page. A TEXT-tool Unicode row inserts × ÷ − ± ≠ ≤ ≥ ≈ ½ ¼ ¾ ° % √ π at the caret while a TEXT session is open. Capability audit and per-category counts are documented in docs/MATH_CAPABILITIES.md; verified commands live in app/src/test/resources/verified_commands.txt.
+- **M6 — math overhaul: done (this PR).** All math code moved from the flat
+  package into `dev.paperlab.noatnative.math` (sources + tests). MATH items now
+  typeset in TeX Gyre Chorus (GUST Font License, docs/THIRD_PARTY.md) for
+  `mathnormal` (Latin/numerals) via a same-path asset override of jlatexmath's
+  `DefaultTeXFont.xml` (`app/src/main/assets/org/scilab/forge/jlatexmath/DefaultTeXFont.xml`,
+  with generated per-char metrics `fonts/handwriting/jlm_chorus.xml`); Greek/symbols
+  keep cmmi/cmsy. A pure-Kotlin solver package `dev.paperlab.noatnative.math.solver`
+  (no Android deps) actually calculates MATH drafts: LaTeX-subset parse, exact
+  BigInteger rationals, numeric evaluation with steps, symbolic simplification,
+  linear/quadratic solves (real & complex roots), polynomial solves of ANY degree
+  (Laguerre) and transcendental solves (Brent) via Apache Commons Math 3, and
+  symbolic differentiation with plain-English steps. Free-form typed input (not
+  locked to the palette); invalid formulas report the parse error. A worked-steps dialog (function-icon button in the palette
+  chip row) shows the steps typeset on paper-colored rows, with Copy steps and
+  Insert answer (splices the final answer's LaTeX into the draft). Unsupported
+  input reports a message instead of crashing. Apache Commons Math 3 added as a
+  dependency (Laguerre/Brent backends); no bitmap caches.
 - Rust: only later if a measured need appears (rule 6). No Rust in this PR.
 
 ## Invariants

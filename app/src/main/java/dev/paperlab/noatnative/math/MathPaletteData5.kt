@@ -1,4 +1,4 @@
-package dev.paperlab.noatnative
+package dev.paperlab.noatnative.math
 
 /**
  * Greek palette entries: lower case, upper case, and variant forms. All 55

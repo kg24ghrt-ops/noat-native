@@ -1,5 +1,101 @@
 # Changelog
 
+## 1.16.0 (2027-01-02) — M6: math overhaul — subpackage, handwriting font, worked steps
+
+### Changed
+- **The math system now lives in its own package, `dev.paperlab.noatnative.math`.**
+  All math sources (MathEngine, MathPalette*, MathPaletteController,
+  MathPaletteView, MathPaletteEntry, MathPaletteButton, MathTemplates,
+  MathStepsDialog) moved from the flat `dev.paperlab.noatnative` package;
+  the matching tests moved to `dev.paperlab.noatnative.math`.
+  References from the rest of the app (PageView, TextEditController,
+  CanvasTextDrawer, CanvasStrokeRenderer, InkCanvasView, PageContent,
+  TextItem, TextGeometry, PageInsets, tests) were updated. No behaviour
+  change, no format change.
+- **Formulas now render in a handwriting-style math font.** The app bundles
+  TeX Gyre Chorus (GUST Font License, see docs/THIRD_PARTY.md) and overrides
+  jlatexmath-android's `DefaultTeXFont.xml` with a same-path asset
+  (`app/src/main/assets/org/scilab/forge/jlatexmath/DefaultTeXFont.xml`):
+  App assets take precedence over library assets, so `mathnormal` (Latin
+  letters and numerals) typesets in Chorus — an italic chancery script that
+  reads like human handwriting — while Greek/symbols keep the default
+  cmmi/cmsy metrics (Chorus has no Greek coverage). Chorus metrics
+  (`fonts/handwriting/jlm_chorus.xml`, per-char width/height/depth,
+  computed with fontTools from the bundled OTF) sit next to its font file.
+  If the override is ever ignored (e.g. a future library with a different
+  resource layout), rendering degrades gracefully to the default fonts.
+
+### Added
+- **Worked steps for math items (real calculation, not just typesetting).**
+  A Steps button (function icon) in the math palette's chip row solves the
+  current MATH draft's LaTeX on the device, fully offline, via a new pure
+  Kotlin package `dev.paperlab.noatnative.math.solver`:
+  - parses the LaTeX subset the palette inserts (\frac, \dfrac, \tfrac,
+    \sqrt{…} / \sqrt[n]{…}, ^, _ (ignored), implicit multiplication,
+    \cdot \times \div, \pi, \sin \cos \tan \ln \log \exp, |…|,
+    \left/\right, braces for grouping, top-level `=` for equations,
+    `\frac{d}{dx}` / leading `d/dx` for derivatives);
+  - exact rational arithmetic (BigInteger) — no float drift;
+  - numeric evaluation with step-by-step substitution, symbolic simplification
+    (combine like terms, fold constants), solving linear and quadratic
+    equations (real and complex roots, by the quadratic formula, with
+    \Delta shown), solving polynomial equations of ANY degree (Laguerre's
+    method) and transcendental equations (Brent's method with bracket
+    scanning) — both via the real packaged Java math engine, Apache Commons
+    Math 3 (`org.apache.commons:commons-math3:3.6.1`, Apache-2.0,
+    docs/THIRD_PARTY.md, depended on since this version). Polynomial roots
+    include complex ones (a ± bi); irreducible inputs report why instead of
+    crashing. And symbolic differentiation (power/product/quotient/chain
+    rules), each step with a plain-English description and LaTeX. Free-form
+    input is not restricted to the palette: any LaTeX the keyboard can type
+    goes through the same pipeline, and unparseable input reports the exact
+    parse error ("Invalid formula: <reason>").
+  Steps open in a dialog (descriptions + typeset formulas on a paper
+  backing). "Copy steps" copies a plain-text rendering; "Insert answer"
+  splices the final answer's LaTeX into the draft at the caret. Unsupported
+  input (parse failure, >2nd degree, >1 unknown) reports a clear message
+  instead of crashing. No new dependencies; no bitmap caches.
+
+### Fixed in the same PR (post-review rounds)
+- **Calculation backend hardened.**
+  - Pole crossings are rejected in the numeric solver: brackets touching a
+    pole are dropped before refining (e.g. `tan(x) = 0` now yields only the
+    multiples of pi, `1/x = 0` correctly reports "No real roots of f(x) = 0
+    found in [-100, 100]"), and refined roots whose residual exceeds
+    1e-6 of the bracket-endpoint scale are discarded. Non-polynomial
+    equations whose result is undefined now report the exact problem instead
+    of bogus numbers.
+  - Polynomial equations of any degree: x^k is factored out first (root 0
+    with multiplicity k), rational roots are extracted with the
+    rational-root theorem using exact rational arithmetic (each shown as an
+    exact step), and the numerical solver runs only on what remains. All
+    numerical roots are polished with up to 5 Newton steps; near-imaginary
+    parts are snapped to zero; repeated roots are shown once with their
+    multiplicity ("x = 1 (multiplicity 3)"). `(x-1)^3 = 0`, `x^3 = 0`,
+    `(x^2+1)^2 = 0` and arbitrary-degree polynomials now solve exactly and
+    completely.
+  - The math engine never rethrows into the page draw path: every library
+    call site catches Throwable; a failed formula paints nothing for that
+    item (or its plain-text fallback) instead of crashing rendering.
+  - The worked-steps dialog emphasizes the final answer (bold ANSWER
+    label); invalid formulas report the exact parse error ("Invalid
+    formula: <reason>").
+  - Arbitrary typed input is no longer limited to the palette subset;
+    `\sin 2x` parses as `\sin(2x)` and `\frac{a}{b}x`-style implicit
+    multiplication works as expected.
+  - Presentation: English words never leak into typeset output — "(multiplicity N)",
+    "is a root", "no solution", "infinitely many solutions" are typeset as
+    upright `\text{...}` (with `\;` spacing), verified by a leak test that
+    strips `\text{...}` groups and asserts none remain.
+  - After rational-root deflation, a remaining polynomial of degree 1 or 2
+    is now solved with the existing exact rational path (exact radicals like
+    `x = \pm\sqrt{2}`) instead of the numerical solver; the numerical solver
+    only runs on genuinely irreducible remainders of degree 3+.
+  - `PolynomialRoots.rationalRoots` caps its candidate set at 5000; larger
+    divisor products skip the rational-root step entirely and defer to the
+    numerical solver. `x^{3} - 2x = 0` now answers exactly:
+    `x = 0, x = \pm \sqrt{2}`.
+
 ## 1.15.2 (2027-01-02) — fix: tool-row taps intercepted by the page (no visual change)
 
 ### Fixed

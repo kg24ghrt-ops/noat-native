@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.floor
+import dev.paperlab.noatnative.math.MathLayout
 
 /** Unit tests for the pure text geometry helpers (no Android types). */
 public class TextGeometryTest {

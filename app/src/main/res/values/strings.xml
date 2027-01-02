@@ -20,4 +20,12 @@
     <string name="content_desc_grid_toggle">Toggle grid view</string>
     <string name="content_desc_list_view">Show list</string>
     <string name="content_desc_grid_view">Show grid</string>
+    <string name="content_desc_steps">Worked steps</string>
+    <string name="steps_title">Steps</string>
+    <string name="steps_input">Input</string>
+    <string name="steps_answer">Answer</string>
+    <string name="steps_copy">Copy steps</string>
+    <string name="steps_insert">Insert answer</string>
+    <string name="steps_copied">Steps copied</string>
+    <string name="steps_unsupported">Could not work out steps for this input (equations in one unknown, numeric evaluation and symbolic differentiation are supported).</string>
 </resources>

@@ -1,11 +1,13 @@
-package dev.paperlab.noatnative
+package dev.paperlab.noatnative.math
 
+import dev.paperlab.noatnative.ItemKind
 import android.content.Context
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
+import dev.paperlab.noatnative.TextUnicodeRow
 
 /**
  * Owns the math palette and the TEXT Unicode row and their visibility:
@@ -20,11 +22,12 @@ class MathPaletteController @JvmOverloads constructor(
     context: Context,
     private val mathEngine: MathEngine,
     private val onEntryInsert: (MathPaletteEntry) -> Unit,
-    private val onCharInsert: (String) -> Unit
+    private val onCharInsert: (String) -> Unit,
+    private val onStepsRequested: () -> Unit = {}
 ) {
     /** The palette view (chips + button strip + grid toggle). */
     val palette: MathPaletteView =
-        MathPaletteView(context, null, 0, mathEngine, onEntryInsert).apply {
+        MathPaletteView(context, null, 0, mathEngine, onEntryInsert, onStepsRequested).apply {
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 this.gravity = Gravity.BOTTOM

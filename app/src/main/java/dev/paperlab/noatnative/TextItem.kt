@@ -1,5 +1,9 @@
 package dev.paperlab.noatnative
 
+
+import dev.paperlab.noatnative.math.MATH_SIZE_PT
+import dev.paperlab.noatnative.math.MathEngine
+import dev.paperlab.noatnative.math.MathLayout
 /**
  * The kind of a [TextItem]: ordinary typed text, or a math item whose [text]
  * is LaTeX source typeset by the math library through [MathEngine].

@@ -10,6 +10,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import com.google.android.material.snackbar.Snackbar
+import dev.paperlab.noatnative.math.MathEngine
+import dev.paperlab.noatnative.math.MathPaletteController
+import dev.paperlab.noatnative.math.MathStepsDialog
+import dev.paperlab.noatnative.ItemKind
 
 /**
  * Page view: fill-the-screen drawing surface with edge-to-edge window insets,
@@ -170,7 +174,15 @@ class PageView @JvmOverloads constructor(
             context,
             mathEngine,
             { entry -> editController.insertSnippet(entry.insertText, entry.cursorBack) },
-            { char -> editController.insertSnippet(char, 0) }
+            { char -> editController.insertSnippet(char, 0) },
+            {
+                val draftLatex = editController.draftItem?.takeIf { it.kind == ItemKind.MATH }?.text
+                if (draftLatex != null) {
+                    MathStepsDialog.show(context, mathEngine, draftLatex) { answerLatex ->
+                        editController.insertSnippet(answerLatex, 0)
+                    }
+                }
+            }
         )
         addView(mathPaletteController.palette)
         addView(mathPaletteController.unicodeRow)

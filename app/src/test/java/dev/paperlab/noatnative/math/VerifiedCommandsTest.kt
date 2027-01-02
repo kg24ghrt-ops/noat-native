@@ -1,4 +1,4 @@
-package dev.paperlab.noatnative
+package dev.paperlab.noatnative.math
 
 import org.junit.Assert.assertTrue
 import org.junit.Test

@@ -9,6 +9,10 @@ import android.view.Window
 import android.view.inputmethod.InputMethodManager
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import dev.paperlab.noatnative.math.MathEngine
+import dev.paperlab.noatnative.math.MathLayout
+import dev.paperlab.noatnative.math.MathTemplate
+import dev.paperlab.noatnative.math.insertSnippetPureWithRange
 
 /**
  * Manages one open text edit session: the hidden [TextInputView] holding the
