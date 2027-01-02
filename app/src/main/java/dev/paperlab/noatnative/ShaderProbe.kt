@@ -10,6 +10,8 @@ import android.graphics.RuntimeShader
 import android.media.Image
 import android.media.ImageReader
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import java.util.concurrent.atomic.AtomicReference
@@ -19,45 +21,16 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * Contract (implemented here):
  *
- * - [start] is called once from [NoatApplication.onCreate]; it returns
- *   immediately and does all work on a single daemon background thread
- *   ("agsl-probe"). The UI thread is never blocked and never waits for the
- *   probe; nothing is decided on the main thread. [start] never throws.
- * - Skip entirely when SDK < 33 ([ProbeDecision.MIN_API_FOR_AGSL]): shaders
- *   stay disabled, no crash guard is touched, nothing is rendered.
- * - Crash guard: the SharedPreferences flag [KEY_PROBE_RUNNING_FLAG] is
- *   written with `commit()` BEFORE the probe renders anything and cleared
- *   with `commit()` AFTER it finishes (in a finally block). If the flag is
- *   still set when the app starts, the previous process died during probing:
- *   AGSL is marked unsupported (reason [ProbeDecision.PROBE_CRASHED_REASON]),
- *   the result is cached against the current key, the flag is NOT cleared
- *   (the probe is NOT retried), and nothing is rendered.
- * - The probe renders [ShaderSources.INK_GRAIN] with `u_strength = 0f` (so
- *   the output equals `u_color` exactly) and `u_color` set as a half4 for
- *   the opaque colour #3FA7D6, into a 16x16 [android.graphics.ImageReader]
- *   (RGBA_8888) through a RenderNode + HardwareRenderer, reads back the
- *   centre pixel (pixel 8,8) and compares it to the expected colour with
- *   [ColorMatch] (8/255 per-channel tolerance).
- * - The whole probe gives up after [TIMEOUT_MS] (2 s): timeout counts as
- *   unsupported with reason "timeout". The render runs on a short-lived
- *   daemon worker thread joined with [TIMEOUT_MS] (the HardwareRenderer render
- *   call is synchronous and unbounded), and the readback polls
- *   acquireLatestImage with a small sleep in a loop also bounded by
- *   [TIMEOUT_MS]. An abandoned worker never touches SharedPreferences, logs
- *   or [ShaderSupport.enabled], so the decision stays exactly-once.
- * - The result is cached in SharedPreferences keyed by [cacheKey]
- *   (`Build.FINGERPRINT + ":" + versionCode`, longVersionCode on API 28+,
- *   versionCode otherwise); a cache hit with the same key skips the render
- *   entirely (reason "cached").
- * - Exactly ONE log line is emitted per process (all branches log it,
- *   including the cached, the api-skip and the crash-guard paths):
- *   `Log.i("NoatAGSL", "sdk=.. device=<manufacturer> <model> result=.. reason=..")`.
- * - On a supported result the probe sets [ShaderSupport.enabled] = true;
- *   anything else leaves it false (plain paints).
- * - Any Throwable anywhere in the render path yields result=unsupported,
- *   reason="exception"; the crash guard is still cleared and the result
- *   still cached (in the finally block). Nothing propagates to the caller
- *   of [start].
+ * - [start] is called once from [NoatApplication.onCreate]; it returns immediately and does all work on a single daemon background thread ("agsl-probe"). The UI thread is never blocked and never waits for the probe; nothing is decided on the main thread. [start] never throws.
+ * - Skip entirely when SDK < 33 ([ProbeDecision.MIN_API_FOR_AGSL]): shaders stay disabled, no crash guard is touched, nothing is rendered.
+ * - Crash guard: [KEY_PROBE_RUNNING_FLAG] is written with `commit()` BEFORE the probe renders anything (together with [KEY_PROBE_RUNNING_KEY] holding the current build key, same commit) and cleared with `commit()` AFTER it finishes (in a finally block). If the flag is still set when the app starts, the previous process died during probing: AGSL is marked unsupported (reason [ProbeDecision.PROBE_CRASHED_REASON]) only when the stored key matches the current key (or is missing); a flag whose key differs is STALE — both keys are cleared and probing proceeds.
+ * - The probe renders [ShaderSources.INK_GRAIN] with `u_strength = 0f` (output is opaque black: RGB always black with alpha == u_color.a) and `u_color` set as a float4, into a 16x16 [android.graphics.ImageReader] (RGBA_8888) through a RenderNode + HardwareRenderer, reads back the centre pixel (pixel 8,8) and compares it to opaque black with [ColorMatch] (8/255 per-channel tolerance). It then renders a SECOND 16x16 at `u_strength = 1.0f` and requires at least two DISTINCT alpha values across the image ([ProbeGrainCheck]); otherwise the result is unsupported with reason "no grain".
+ * - The whole probe gives up after [TIMEOUT_MS] (2 s): timeout counts as unsupported with reason "timeout". The render runs on a short-lived daemon worker thread joined with [TIMEOUT_MS]; both render passes share one deadline. An abandoned worker never touches SharedPreferences, logs or [ShaderSupport.enabled], so the decision stays exactly-once.
+ * - Reason "timeout" is NEVER cached: KEY_PROBE_RESULT/KEY_PROBE_KEY are not persisted for it (the crash guard is still cleared); the unsupported result applies to this process only. Other reasons are cached as today.
+ * - The result is cached in SharedPreferences keyed by [cacheKey] (`Build.FINGERPRINT + ":" + versionCode`, longVersionCode on API 28+, versionCode otherwise); a cache hit with the same key skips the render entirely (reason "cached").
+ * - Exactly ONE log line is emitted per process (all branches log it, including the cached, the api-skip and the crash-guard paths): `Log.i("NoatAGSL", "sdk=.. device=<manufacturer> <model> result=.. reason=..")`.
+ * - On a supported result the probe sets [ShaderSupport.enabled] = true and posts ONE call of `ShaderSupport.onEnabledChanged?.invoke(true)` to the MAIN thread (via `Handler(Looper.getMainLooper()).post`); anything else leaves the hook uncalled (plain paints). The hook is never invoked on the probe thread.
+ * - Any Throwable anywhere in the render path yields result=unsupported, reason="exception"; the crash guard is still cleared and the result still cached (in the finally block). Nothing propagates to the caller of [start].
  */
 object ShaderProbe {
     /** SharedPreferences name holding the probe crash guard and cached result. */
@@ -65,6 +38,9 @@ object ShaderProbe {
 
     /** Crash-guard flag; written with commit() before probing, cleared after. */
     const val KEY_PROBE_RUNNING_FLAG: String = "agsl_probe_running"
+
+    /** Build key the crash-guard flag belongs to; written in the same commit() as the flag. */
+    const val KEY_PROBE_RUNNING_KEY: String = "agsl_probe_running_key"
 
     /** Cached probe result (true = supported). */
     const val KEY_PROBE_RESULT: String = "agsl_probe_result"
@@ -79,17 +55,20 @@ object ShaderProbe {
     const val LOG_TAG: String = "NoatAGSL"
 
     /** Edge length of the probe image (centre pixel is read back). */
-    private const val PROBE_SIZE: Int = 16
+    private const val PROBE_SIZE: Int = ProbeGrainCheck.PROBE_SIZE
 
     /** Centre pixel read back and compared. */
     private const val CENTER_INDEX: Int = 8
 
-    /** Distinctive opaque colour the probe paints; centre pixel must match it. */
+    /** Distinctive opaque colour uniform; the shader output is opaque black regardless. */
     private const val PROBE_COLOR: Int = 0xFF3FA7D6.toInt()
 
-    /** Constant seed/strength uniforms; strength 0 makes output == u_color. */
+    /** Constant seed/strength uniforms; strength 0 makes output opaque black. */
     private const val PROBE_SEED: Float = 1337f
     private const val PROBE_STRENGTH: Float = 0f
+
+    /** Strength for the second render: full grain, used for the distinct-alpha check. */
+    private const val GRAIN_CHECK_STRENGTH: Float = 1.0f
 
     /** Uniform names in [ShaderSources.INK_GRAIN]. */
     private const val UNIFORM_COLOR = "u_color"
@@ -103,21 +82,11 @@ object ShaderProbe {
     fun cacheKey(fingerprint: String, versionCode: Long): String = "$fingerprint:$versionCode"
 
     /**
-     * Decodes the RGBA_8888 pixel at [offset] of [bytes] into four 0..1
-     * floats (r, g, b, a). Out-of-bounds ranges yield a sentinel array of
-     * negative channels, which can never match a real render under
-     * [ColorMatch] tolerance — the probe then fails instead of crashing.
-     * Pure; split out for JVM unit tests.
+     * Delegates to [ProbeGrainCheck.rgba8888ToFloats] (kept public for JVM
+     * unit tests). See there for the decoding contract.
      */
-    fun rgba8888ToFloats(bytes: ByteArray, offset: Int): FloatArray {
-        if (offset < 0 || offset + 4 > bytes.size) return floatArrayOf(-1f, -1f, -1f, -1f)
-        return floatArrayOf(
-            (bytes[offset].toInt() and 0xFF) / 255f,
-            (bytes[offset + 1].toInt() and 0xFF) / 255f,
-            (bytes[offset + 2].toInt() and 0xFF) / 255f,
-            (bytes[offset + 3].toInt() and 0xFF) / 255f
-        )
-    }
+    fun rgba8888ToFloats(bytes: ByteArray, offset: Int): FloatArray =
+        ProbeGrainCheck.rgba8888ToFloats(bytes, offset)
 
     /**
      * Starts the probe on a single daemon background thread ("agsl-probe")
@@ -153,7 +122,7 @@ object ShaderProbe {
         val model = Build.MODEL.orEmpty()
         var supported = false
         var reason = "exception"
-        // Tracks a stale crash flag observed this process; the exception
+        // Tracks a same-key crash flag observed this process; the exception
         // path must NOT clear it (the fail-safe stays armed).
         var crashFlagSeen = false
         try {
@@ -161,14 +130,27 @@ object ShaderProbe {
                 val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 val key = currentKey(context)
                 val crashFlag = prefs.getBoolean(KEY_PROBE_RUNNING_FLAG, false)
+                val crashFlagKey = prefs.getString(KEY_PROBE_RUNNING_KEY, null)
                 crashFlagSeen = crashFlag
+                if (crashFlag && crashFlagKey != null && crashFlagKey != key) {
+                    // STALE crash flag: it belongs to another build. Clear
+                    // both and probe as if no crash was recorded.
+                    try {
+                        prefs.edit()
+                            .putBoolean(KEY_PROBE_RUNNING_FLAG, false)
+                            .remove(KEY_PROBE_RUNNING_KEY)
+                            .commit()
+                    } catch (t: Throwable) {
+                        // Best effort; decide() still treats it as stale.
+                    }
+                }
                 val cachedResult = if (prefs.contains(KEY_PROBE_RESULT)) {
                     prefs.getBoolean(KEY_PROBE_RESULT, false)
                 } else {
                     null
                 }
                 val cachedKey = prefs.getString(KEY_PROBE_KEY, null)
-                when (val decision = ProbeDecision.decide(sdkInt, cachedResult, cachedKey, key, crashFlag)) {
+                when (val decision = ProbeDecision.decide(sdkInt, cachedResult, cachedKey, key, crashFlag, crashFlagKey)) {
                     is ProbeDecision.Unsupported -> {
                         reason = decision.reason
                         if (decision.reason == ProbeDecision.PROBE_CRASHED_REASON) {
@@ -189,13 +171,17 @@ object ShaderProbe {
                         supported = cachedResult == true
                         reason = "cached"
                         ShaderSupport.enabled = supported
+                        if (supported) postEnabledChanged()
                     }
                     ProbeDecision.ProbeNow -> {
                         // Crash guard FIRST: if we die during render, the next
                         // process sees the flag and refuses to retry. If the
                         // guard cannot be armed, do NOT render unguarded — fail safe.
                         val guardArmed = try {
-                            prefs.edit().putBoolean(KEY_PROBE_RUNNING_FLAG, true).commit()
+                            prefs.edit()
+                                .putBoolean(KEY_PROBE_RUNNING_FLAG, true)
+                                .putString(KEY_PROBE_RUNNING_KEY, key)
+                                .commit()
                         } catch (t: Throwable) {
                             false
                         }
@@ -209,16 +195,22 @@ object ShaderProbe {
                             reason = "exception"
                         } finally {
                             try {
-                                prefs.edit()
+                                val edit = prefs.edit()
                                     .putBoolean(KEY_PROBE_RUNNING_FLAG, false)
-                                    .putBoolean(KEY_PROBE_RESULT, supported)
-                                    .putString(KEY_PROBE_KEY, key)
-                                    .commit()
+                                    .remove(KEY_PROBE_RUNNING_KEY)
+                                if (reason != "timeout") {
+                                    // Never cache a timeout: the unsupported
+                                    // result applies to this process only.
+                                    edit.putBoolean(KEY_PROBE_RESULT, supported)
+                                        .putString(KEY_PROBE_KEY, key)
+                                }
+                                edit.commit()
                             } catch (t: Throwable) {
                                 // Preferences are best-effort here; never propagate.
                             }
                         }
                         ShaderSupport.enabled = supported
+                        if (supported) postEnabledChanged()
                     }
                 }
             } else {
@@ -236,13 +228,25 @@ object ShaderProbe {
             if (!crashFlagSeen) {
                 try {
                     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                        .edit().putBoolean(KEY_PROBE_RUNNING_FLAG, false).commit()
+                        .edit()
+                        .putBoolean(KEY_PROBE_RUNNING_FLAG, false)
+                        .remove(KEY_PROBE_RUNNING_KEY)
+                        .commit()
                 } catch (inner: Throwable) {
                     // Ignore: nothing more we can do.
                 }
             }
         }
         Log.i(LOG_TAG, probeLogLine(sdkInt, manufacturer, model, supported, reason))
+    }
+
+    /** Posts ONE `ShaderSupport.onEnabledChanged?.invoke(true)` to the main thread; failures swallowed. */
+    private fun postEnabledChanged() {
+        try {
+            Handler(Looper.getMainLooper()).post { ShaderSupport.onEnabledChanged?.invoke(true) }
+        } catch (ignored: Throwable) {
+            // Callback delivery must never bring the app down.
+        }
     }
 
     /**
@@ -292,15 +296,30 @@ object ShaderProbe {
     }
 
     /**
-     * Renders the ink-grain shader (strength 0, so output == u_color) into a
-     * 16x16 RGBA_8888 ImageReader via RenderNode + HardwareRenderer and reads
-     * the centre pixel. Throws on any failure; the caller maps it to
-     * reason="exception".
+     * Renders the ink shader at strength 0 (centre must be opaque black), then at strength 1 (>= 2 distinct alpha bytes required); ONE shared deadline. Runs on the probe worker thread; throws on failure (caller maps to "exception").
      */
     private fun renderProbe(): ProbeOutcome {
+        val deadline = SystemClock.uptimeMillis() + TIMEOUT_MS
+        val first = renderPass(PROBE_STRENGTH, deadline) ?: return ProbeOutcome(false, "timeout")
+        val firstCheck = readCentrePixel(first)
+        if (!firstCheck.supported) return firstCheck
+        val second = renderPass(GRAIN_CHECK_STRENGTH, deadline) ?: return ProbeOutcome(false, "timeout")
+        return if (ProbeGrainCheck.hasGrain(second)) {
+            ProbeOutcome(true, "render ok")
+        } else {
+            ProbeOutcome(false, "no grain")
+        }
+    }
+
+    /**
+     * Renders one 16x16 pass at [strength] and returns the decoded frame, or
+     * null when the shared [deadline] expired before an image arrived.
+     * All GL/renderer resources are released before returning.
+     */
+    private fun renderPass(strength: Float, deadline: Long): ProbeGrainCheck.Frame? {
         val shader = RuntimeShader(ShaderSources.INK_GRAIN).apply {
             setFloatUniform(UNIFORM_SEED, PROBE_SEED)
-            setFloatUniform(UNIFORM_STRENGTH, PROBE_STRENGTH)
+            setFloatUniform(UNIFORM_STRENGTH, strength)
             setFloatUniform(
                 UNIFORM_COLOR,
                 Color.red(PROBE_COLOR) / 255f,
@@ -324,13 +343,16 @@ object ShaderProbe {
             renderer.start()
             renderer.createRenderRequest().syncAndDraw()
 
-            val deadline = SystemClock.uptimeMillis() + TIMEOUT_MS
             while (image == null && SystemClock.uptimeMillis() < deadline) {
                 image = imageReader.acquireLatestImage()
                 if (image == null) Thread.sleep(10)
             }
-            val img = image ?: return ProbeOutcome(false, "timeout")
-            return readCentrePixel(img)
+            val img = image ?: return null
+            val plane = img.planes[0]
+            val buffer = plane.buffer
+            val bytes = ByteArray(buffer.remaining())
+            buffer.get(bytes)
+            return ProbeGrainCheck.Frame(bytes, plane.rowStride, plane.pixelStride, PROBE_SIZE)
         } finally {
             try {
                 image?.close()
@@ -355,20 +377,15 @@ object ShaderProbe {
         }
     }
 
-    /** Reads pixel (8,8) from [image] and compares it to [PROBE_COLOR]. */
-    private fun readCentrePixel(image: Image): ProbeOutcome {
-        val plane = image.planes[0]
-        val buffer = plane.buffer
-        val bytes = ByteArray(buffer.remaining())
-        buffer.get(bytes)
-        val offset = CENTER_INDEX * plane.rowStride + CENTER_INDEX * plane.pixelStride
-        val expected = floatArrayOf(
-            Color.red(PROBE_COLOR) / 255f,
-            Color.green(PROBE_COLOR) / 255f,
-            Color.blue(PROBE_COLOR) / 255f,
-            Color.alpha(PROBE_COLOR) / 255f
-        )
-        val actual = rgba8888ToFloats(bytes, offset)
+    /**
+     * Checks pixel (8,8) of the strength-0 frame: the ink shader always outputs
+     * opaque black, so the centre must match black within [ColorMatch]
+     * tolerance (8/255 per channel).
+     */
+    private fun readCentrePixel(frame: ProbeGrainCheck.Frame): ProbeOutcome {
+        val offset = CENTER_INDEX * frame.rowStride + CENTER_INDEX * frame.pixelStride
+        val expected = floatArrayOf(0f, 0f, 0f, 1f)
+        val actual = rgba8888ToFloats(frame.bytes, offset)
         return if (ColorMatch.matches(actual, expected)) {
             ProbeOutcome(true, "render ok")
         } else {

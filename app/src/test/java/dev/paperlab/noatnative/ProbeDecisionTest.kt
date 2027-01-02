@@ -28,6 +28,36 @@ public class ProbeDecisionTest {
     }
 
     @Test
+    public fun sameKeyCrashFlagIsUnsupported() {
+        val d = ProbeDecision.decide(sdkInt = 33, cachedResult = null, cachedKey = null, currentKey = currentKey, crashFlag = true, crashFlagKey = currentKey)
+        assertEquals(ProbeDecision.Unsupported(ProbeDecision.PROBE_CRASHED_REASON), d)
+    }
+
+    @Test
+    public fun nullKeyCrashFlagIsUnsupportedConservatively() {
+        val d = ProbeDecision.decide(sdkInt = 33, cachedResult = true, cachedKey = currentKey, currentKey = currentKey, crashFlag = true, crashFlagKey = null)
+        assertEquals(ProbeDecision.Unsupported(ProbeDecision.PROBE_CRASHED_REASON), d)
+    }
+
+    @Test
+    public fun staleKeyCrashFlagProbesNow() {
+        val d = ProbeDecision.decide(sdkInt = 33, cachedResult = null, cachedKey = null, currentKey = currentKey, crashFlag = true, crashFlagKey = "other-fingerprint#28")
+        assertSame(ProbeDecision.ProbeNow, d)
+    }
+
+    @Test
+    public fun staleKeyCrashFlagWithMatchingCacheUsesCached() {
+        val d = ProbeDecision.decide(sdkInt = 33, cachedResult = false, cachedKey = currentKey, currentKey = currentKey, crashFlag = true, crashFlagKey = "other-fingerprint#28")
+        assertSame(ProbeDecision.UseCached, d)
+    }
+
+    @Test
+    public fun staleKeyCrashFlagWithMismatchedCacheProbesNow() {
+        val d = ProbeDecision.decide(sdkInt = 33, cachedResult = true, cachedKey = "other-fingerprint#28", currentKey = currentKey, crashFlag = true, crashFlagKey = "other-fingerprint#29")
+        assertSame(ProbeDecision.ProbeNow, d)
+    }
+
+    @Test
     public fun cachedKeyMatchesUsesCached() {
         val d = ProbeDecision.decide(
             sdkInt = 33,
