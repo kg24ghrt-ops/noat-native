@@ -1,4 +1,4 @@
-package dev.paperlab.noatnative
+package dev.paperlab.noatnative.math
 
 import android.content.Context
 import android.graphics.Canvas
@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.View
 import com.google.android.material.color.MaterialColors
+import dev.paperlab.noatnative.R
 
 /**
  * A single palette button. Draws [entry.previewLatex] through [MathEngine.draw]

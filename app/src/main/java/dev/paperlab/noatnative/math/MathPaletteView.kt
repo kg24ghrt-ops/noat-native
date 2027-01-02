@@ -1,4 +1,4 @@
-package dev.paperlab.noatnative
+package dev.paperlab.noatnative.math
 
 import android.content.Context
 import android.util.AttributeSet
@@ -13,6 +13,8 @@ import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
+import dev.paperlab.noatnative.R
+import dev.paperlab.noatnative.rectContains
 
 /**
  * The math palette: a Material 3 surface panel with rounded top corners.
@@ -36,7 +38,8 @@ class MathPaletteView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0,
     private val mathEngine: MathEngine,
-    private val onEntryInsert: (MathPaletteEntry) -> Unit
+    private val onEntryInsert: (MathPaletteEntry) -> Unit,
+    private val onStepsRequested: () -> Unit = {}
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
     /** Fraction of the parent view height the expanded grid may occupy. */
@@ -98,6 +101,7 @@ class MathPaletteView @JvmOverloads constructor(
     private var lastPaletteHeight = -1
 
     private lateinit var gridToggle: MaterialButton
+    private lateinit var stepsButton: MaterialButton
 
     init {
         orientation = LinearLayout.VERTICAL
@@ -115,6 +119,18 @@ class MathPaletteView @JvmOverloads constructor(
             chipGroup.addView(chip)
         }
         row1.addView(chipGroup)
+
+        stepsButton = MaterialButton(context).apply {
+            contentDescription = context.getString(R.string.content_desc_steps)
+            setIconResource(R.drawable.ic_function)
+            iconGravity = Gravity.END
+            setAllCaps(false)
+            setPadding(12, 0, 12, 0)
+            minWidth = (40f * density).toInt()
+            minHeight = rowHeightPx
+            setOnClickListener { onStepsRequested() }
+        }
+        row1.addView(stepsButton)
 
         gridToggle = MaterialButton(context).apply {
             contentDescription = context.getString(R.string.content_desc_grid_toggle)

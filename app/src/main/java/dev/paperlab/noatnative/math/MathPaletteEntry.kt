@@ -1,4 +1,4 @@
-package dev.paperlab.noatnative
+package dev.paperlab.noatnative.math
 
 /**
  * One palette button: what is drawn ([previewLatex]), what is inserted

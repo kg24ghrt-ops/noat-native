@@ -1,4 +1,4 @@
-package dev.paperlab.noatnative
+package dev.paperlab.noatnative.math
 
 /**
  * Calculus palette entries: integrals, sums, products, limits,

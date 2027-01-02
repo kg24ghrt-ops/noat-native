@@ -1,8 +1,14 @@
 # Math palette — jlatexmath-android 0.2.0 capability audit
 
-App version: **1.11.0** (root `CHANGELOG.md`). Math typesetting goes through
+App version: **1.16.0** (root `CHANGELOG.md`). Math typesetting goes through
 `ru.noties:jlatexmath-android:0.2.0` (GPL v2, see docs/THIRD_PARTY.md) via
-`MathEngine` — the only class that touches the library.
+`dev.paperlab.noatnative.math.MathEngine` — the only class that touches the
+library. Since 1.16.0, `mathnormal` (Latin letters/numerals) typesets in the
+bundled handwriting-style TeX Gyre Chorus via a same-path asset override of
+`DefaultTeXFont.xml`; Greek glyphs keep the default cmmi10 metrics (Chorus has
+no Greek coverage). All math sources and tests now live in
+`dev.paperlab.noatnative.math`; the worked-steps solver lives in
+`dev.paperlab.noatnative.math.solver` (pure Kotlin, no Android dependencies).
 
 ## Audit method
 

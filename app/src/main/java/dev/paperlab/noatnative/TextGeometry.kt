@@ -2,6 +2,7 @@ package dev.paperlab.noatnative
 
 import kotlin.math.ceil
 import kotlin.math.floor
+import dev.paperlab.noatnative.math.MathLayout
 
 /**
  * Pure geometry for typed text: ruled-line baselines, tap-to-line mapping,

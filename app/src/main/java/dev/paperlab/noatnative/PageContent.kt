@@ -3,6 +3,8 @@ package dev.paperlab.noatnative
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import dev.paperlab.noatnative.math.MathEngine
+import dev.paperlab.noatnative.math.MathLayout
 
 /**
  * An in-progress text edit drawn as a draft: it is NEVER in the store and

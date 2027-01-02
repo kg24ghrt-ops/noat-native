@@ -2,7 +2,7 @@ package dev.paperlab.noatnative
 
 import android.view.View
 import androidx.core.view.WindowInsetsCompat
-import dev.paperlab.noatnative.MathPaletteController
+import dev.paperlab.noatnative.math.MathPaletteController
 
 /**
  * Window-inset handling for [PageView], extracted to keep PageView under

@@ -3,6 +3,8 @@ package dev.paperlab.noatnative
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.text.TextPaint
+import dev.paperlab.noatnative.math.MathEngine
+import dev.paperlab.noatnative.math.MathLayout
 
 /**
  * Draws committed text and math items through the one shared canvas path, and lays out math

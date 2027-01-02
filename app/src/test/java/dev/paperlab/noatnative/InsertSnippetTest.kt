@@ -3,6 +3,8 @@ package dev.paperlab.noatnative
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import dev.paperlab.noatnative.math.insertSnippetPure
+import dev.paperlab.noatnative.math.insertSnippetPureWithRange
 
 /**
  * Unit tests for [insertSnippetPure]: caret placement via cursorBack and

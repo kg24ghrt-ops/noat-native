@@ -1,4 +1,4 @@
-package dev.paperlab.noatnative
+package dev.paperlab.noatnative.math
 
 /**
  * The complete math palette: all entries grouped by category. Every entry's

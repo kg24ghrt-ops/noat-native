@@ -1,4 +1,4 @@
-package dev.paperlab.noatnative
+package dev.paperlab.noatnative.math
 
 /**
  * Algebra palette entries: systems, sequences, factorial, floor/ceiling, mod.

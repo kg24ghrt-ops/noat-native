@@ -1,4 +1,4 @@
-package dev.paperlab.noatnative
+package dev.paperlab.noatnative.math
 
 /**
  * One template inserted into a math draft at the caret: [insertText] is pasted

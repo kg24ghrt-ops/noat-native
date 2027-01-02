@@ -8,6 +8,7 @@ import android.graphics.RectF
 import android.os.SystemClock
 import kotlin.math.max
 import kotlin.math.min
+import dev.paperlab.noatnative.math.MathEngine
 
 /**
  * Canvas-backed [StrokeRenderer] over plain Android Canvas.

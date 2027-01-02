@@ -1,9 +1,10 @@
-package dev.paperlab.noatnative
+package dev.paperlab.noatnative.math
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import dev.paperlab.noatnative.MAX_MATH_CHARS
 
 /**
  * Unit tests for [MathPalette] entries: non-empty fields, balanced braces,

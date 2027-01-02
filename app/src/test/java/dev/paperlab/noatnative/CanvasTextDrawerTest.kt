@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import dev.paperlab.noatnative.math.MathEngine
+import dev.paperlab.noatnative.math.MathLayout
 
 /** Unit tests for [CanvasTextDrawer] pure parts: fallback layout, needsMathLayout. */
 public class CanvasTextDrawerTest {

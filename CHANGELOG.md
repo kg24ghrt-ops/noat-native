@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.16.0 (2027-01-02) — M6: math overhaul — subpackage, handwriting font, worked steps
+
+### Changed
+- **The math system now lives in its own package, `dev.paperlab.noatnative.math`.**
+  All math sources (MathEngine, MathPalette*, MathPaletteController,
+  MathPaletteView, MathPaletteEntry, MathPaletteButton, MathTemplates,
+  MathStepsDialog) moved from the flat `dev.paperlab.noatnative` package;
+  the matching tests moved to `dev.paperlab.noatnative.math`.
+  References from the rest of the app (PageView, TextEditController,
+  CanvasTextDrawer, CanvasStrokeRenderer, InkCanvasView, PageContent,
+  TextItem, TextGeometry, PageInsets, tests) were updated. No behaviour
+  change, no format change.
+- **Formulas now render in a handwriting-style math font.** The app bundles
+  TeX Gyre Chorus (GUST Font License, see docs/THIRD_PARTY.md) and overrides
+  jlatexmath-android's `DefaultTeXFont.xml` with a same-path asset
+  (`app/src/main/assets/org/scilab/forge/jlatexmath/DefaultTeXFont.xml`):
+  App assets take precedence over library assets, so `mathnormal` (Latin
+  letters and numerals) typesets in Chorus — an italic chancery script that
+  reads like human handwriting — while Greek/symbols keep the default
+  cmmi/cmsy metrics (Chorus has no Greek coverage). Chorus metrics
+  (`fonts/handwriting/jlm_chorus.xml`, per-char width/height/depth,
+  computed with fontTools from the bundled OTF) sit next to its font file.
+  If the override is ever ignored (e.g. a future library with a different
+  resource layout), rendering degrades gracefully to the default fonts.
+
+### Added
+- **Worked steps for math items (real calculation, not just typesetting).**
+  A Steps button (function icon) in the math palette's chip row solves the
+  current MATH draft's LaTeX on the device, fully offline, via a new pure
+  Kotlin package `dev.paperlab.noatnative.math.solver`:
+  - parses the LaTeX subset the palette inserts (\frac, \dfrac, \tfrac,
+    \sqrt{…} / \sqrt[n]{…}, ^, _ (ignored), implicit multiplication,
+    \cdot \times \div, \pi, \sin \cos \tan \ln \log \exp, |…|,
+    \left/\right, braces for grouping, top-level `=` for equations,
+    `\frac{d}{dx}` / leading `d/dx` for derivatives);
+  - exact rational arithmetic (BigInteger) — no float drift;
+  - numeric evaluation with step-by-step substitution, symbolic simplification
+    (combine like terms, fold constants), solving linear and quadratic
+    equations (real and complex roots, by the quadratic formula, with
+    \Delta shown), and symbolic differentiation (power/product/quotient/
+    chain rules), each step with a plain-English description and LaTeX.
+  Steps open in a dialog (descriptions + typeset formulas on a paper
+  backing). "Copy steps" copies a plain-text rendering; "Insert answer"
+  splices the final answer's LaTeX into the draft at the caret. Unsupported
+  input (parse failure, >2nd degree, >1 unknown) reports a clear message
+  instead of crashing. No new dependencies; no bitmap caches.
+
 ## 1.15.2 (2027-01-02) — fix: tool-row taps intercepted by the page (no visual change)
 
 ### Fixed

@@ -1,4 +1,4 @@
-package dev.paperlab.noatnative
+package dev.paperlab.noatnative.math
 
 /**
  * Accents palette entries: hat, bar, tilde, vec, dot, ddot, wide hat,

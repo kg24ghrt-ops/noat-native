@@ -14,6 +14,7 @@ import dev.paperlab.noatnative.dpToPageUnits
 import dev.paperlab.noatnative.invalidateStrokeBounds
 import dev.paperlab.noatnative.penPaint
 import java.util.Locale
+import dev.paperlab.noatnative.math.MathEngine
 
 /**
  * The drawing surface of the page view.
