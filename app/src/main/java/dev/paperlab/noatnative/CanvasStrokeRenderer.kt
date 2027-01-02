@@ -1,7 +1,6 @@
 package dev.paperlab.noatnative
 
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.Rect
@@ -59,10 +58,8 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
     /** Last live point; seeds the dirty rect after [takeDirtyBounds]. */
     private var lastLivePoint: PointF? = null
 
-    private val finishedPaint = Paint().apply {
-        isAntiAlias = true
-        style = Paint.Style.FILL
-    }
+    /** Draws committed finished strokes (grain or plain fallback); one per process. */
+    private val finishedStrokeDrawer = FinishedStrokeDrawer()
 
     /** Draws committed text and math items and lays out math items once the engine is ready. */
     internal val textDrawer = CanvasTextDrawer(mathEngine, textPaint())
@@ -313,16 +310,7 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         // [Canvas.getClipBounds] works on all API levels (unlike
         // [Canvas.quickReject], API 30+). Fetch once per call; cull at stroke
         // level, then per chunk. Outlines are drawn FILL with antialiasing.
-        if (!canvas.getClipBounds(clipRect)) return
-        for (s in store.all) {
-            if (s in pendingErase) continue // erased this drag: hide until completeErase commits
-            if (!intersects(clipRect, s.bounds)) continue
-            finishedPaint.color = s.color
-            for (c in s.drawChunks) {
-                if (!intersects(clipRect, c.bounds)) continue
-                canvas.drawPath(c.path, finishedPaint)
-            }
-        }
+        finishedStrokeDrawer.draw(canvas, store, pendingErase)
     }
 
     override fun drawText(canvas: Canvas, hidden: TextItem?) {
@@ -357,11 +345,4 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         livePath.addPath(StrokeBuilder.buildOutlinePath(pts, widths))
     }
 
-    /** True when [clip] (a [Rect]) and [bounds] (a [RectF]) overlap. No allocation. */
-    private fun intersects(clip: Rect, bounds: RectF): Boolean {
-        return bounds.left < clip.right.toFloat()
-            && bounds.right > clip.left.toFloat()
-            && bounds.top < clip.bottom.toFloat()
-            && bounds.bottom > clip.top.toFloat()
-    }
 }

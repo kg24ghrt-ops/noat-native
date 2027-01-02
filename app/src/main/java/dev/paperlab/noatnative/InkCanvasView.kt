@@ -184,7 +184,8 @@ class InkCanvasView @JvmOverloads constructor(
             Canvas(bitmap).apply {
                 scale(scale, scale)
                 clipRect(0f, 0f, PAGE_WIDTH, PAGE_HEIGHT)
-                content.drawContent(this, r, null)
+                // Software Bitmap canvas: never give it a RuntimeShader.
+                content.drawContent(this, r, null, useShaders = false)
                 if (livePath != null && !livePath.isEmpty) drawPath(livePath, livePaint)
             }
         }
@@ -200,7 +201,7 @@ class InkCanvasView @JvmOverloads constructor(
         canvas.translate(t.tx, t.ty)
         canvas.scale(t.scale, t.scale)
         canvas.clipRect(0f, 0f, PAGE_WIDTH, PAGE_HEIGHT)
-        renderer?.let { content.drawContent(canvas, it, draft) }
+        renderer?.let { content.drawContent(canvas, it, draft, useShaders = canvas.isHardwareAccelerated) }
         canvas.restore()
         val m = metrics ?: return
         if (!showMetrics) return

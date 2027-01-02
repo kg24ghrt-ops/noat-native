@@ -21,5 +21,8 @@ class NoatApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         DynamicColors.applyToActivitiesIfAvailable(this)
+        // AGSL self-test, once per process, off the UI thread; enables the
+        // ink/paper grain when the device can render AGSL (see ShaderProbe).
+        ShaderProbe.start(this)
     }
 }

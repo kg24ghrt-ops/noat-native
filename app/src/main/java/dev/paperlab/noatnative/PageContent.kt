@@ -31,6 +31,11 @@ class DraftState(
  * screen only — the draft and its caret. The canvas is expected to already
  * carry the [ViewTransform] (translate + scale + clip to the sheet); all
  * drawing is in page units. No bitmap caches anywhere.
+ *
+ * [useShaders] gates the AGSL grain (paper fill and finished strokes). The
+ * on-screen hardware canvas passes true; the software Bitmap canvas used by
+ * PNG export / gallery save can never draw a RuntimeShader, so exports pass
+ * false and look exactly like 1.14.1.
  */
 class PageContent(
     paperColor: Int,
@@ -57,8 +62,8 @@ class PageContent(
      * and caret. Export passes `draft = null`, so no draft or caret is
      * exported.
      */
-    fun drawContent(canvas: Canvas, renderer: StrokeRenderer, draft: DraftState?) {
-        paperRenderer.draw(canvas)
+    fun drawContent(canvas: Canvas, renderer: StrokeRenderer, draft: DraftState?, useShaders: Boolean) {
+        paperRenderer.draw(canvas, useShaders)
         renderer.drawText(canvas, draft?.hiddenOriginal)
         renderer.drawFinished(canvas)
         if (draft != null) drawDraft(canvas, draft)
