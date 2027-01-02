@@ -132,8 +132,17 @@ object ShaderProbe {
             val appContext = context.applicationContext ?: context
             Thread({ runProbe(appContext) }, "agsl-probe").apply { isDaemon = true }.start()
         } catch (ignored: Throwable) {
-            // The probe must never take the app down.
+            // The probe must never take the app down — and exactly one log
+            // line must still be emitted.
             ShaderSupport.enabled = false
+            try {
+                Log.i(
+                    LOG_TAG,
+                    probeLogLine(Build.VERSION.SDK_INT, Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty(), false, "exception")
+                )
+            } catch (ignored2: Throwable) {
+                // Logging must never bring the app down either.
+            }
         }
     }
 
@@ -183,8 +192,14 @@ object ShaderProbe {
                     }
                     ProbeDecision.ProbeNow -> {
                         // Crash guard FIRST: if we die during render, the next
-                        // process sees the flag and refuses to retry.
-                        prefs.edit().putBoolean(KEY_PROBE_RUNNING_FLAG, true).commit()
+                        // process sees the flag and refuses to retry. If the
+                        // guard cannot be armed, do NOT render unguarded — fail safe.
+                        val guardArmed = try {
+                            prefs.edit().putBoolean(KEY_PROBE_RUNNING_FLAG, true).commit()
+                        } catch (t: Throwable) {
+                            false
+                        }
+                        if (!guardArmed) throw IllegalStateException("crash guard could not be armed")
                         try {
                             val outcome = renderProbeWithTimeout()
                             supported = outcome.supported

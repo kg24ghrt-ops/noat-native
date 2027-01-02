@@ -60,8 +60,9 @@ public class ShaderProbeLogicTest {
 
     @Test
     public fun decodedConstantColorMatchesShaderOutputExpectation() {
-        // The probe renders half4(1.0, 0.5, 0.25, 1.0); the bytes a driver
-        // would plausibly write for that are within 8/255 per channel.
+        // The probe renders ShaderSources.INK_GRAIN with u_strength = 0 and
+        // u_color #3FA7D6 (alpha 1.0); the bytes a driver would plausibly
+        // write for the #3FA7D6 channels are within 8/255 per channel.
         val bytes = byteArrayOf(0xFF.toByte(), 0x80.toByte(), 0x40.toByte(), 0xFF.toByte())
         val pixel = ShaderProbe.rgba8888ToFloats(bytes, 0)
         assertTrue(ColorMatch.matches(pixel, floatArrayOf(1.0f, 0.5f, 0.25f, 1.0f)))

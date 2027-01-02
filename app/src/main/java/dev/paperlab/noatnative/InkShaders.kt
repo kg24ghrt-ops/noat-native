@@ -66,8 +66,10 @@ object InkShaders {
 
     /**
      * The shared paper paint (cream [paperColor], paper-grain shader), or null
-     * when shaders are unavailable. Created on first call with [paperColor];
-     * never throws — creation failures disable shaders and return null.
+     * when shaders are unavailable. Created on first call with [paperColor] and
+     * reused thereafter: only one paper colour exists per process (theme-independent
+     * cream); a later call with a different colour returns the cached paint.
+     * Never throws — creation failures disable shaders and return null.
      */
     fun paperPaint(paperColor: Int): Paint? {
         if (!ShaderSupport.enabled || !ShaderDecision.ENABLE_SHADERS) return null

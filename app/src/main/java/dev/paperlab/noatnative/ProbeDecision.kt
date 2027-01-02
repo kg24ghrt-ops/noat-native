@@ -14,7 +14,7 @@ sealed class ProbeDecision {
     object UseCached : ProbeDecision()
     /** Run the device probe now. */
     object ProbeNow : ProbeDecision()
-    /** AGSL is unsupported for [reason]; do not probe again until the key changes. */
+    /** AGSL is unsupported for [reason]. For the crash-guard reason the fail-safe is permanent (the flag is never cleared, no retry, across key changes); otherwise caching is keyed on the fingerprint+versionCode. */
     data class Unsupported(val reason: String) : ProbeDecision()
 
     companion object {
