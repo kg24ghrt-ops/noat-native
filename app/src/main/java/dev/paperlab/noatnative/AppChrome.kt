@@ -24,6 +24,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
  *
  * [toolbarBottom] is the bottom of the whole top chrome (bar + tool row), so
  * the existing fit / pan / insets code in [PageView] is unchanged.
+ * [hits] uses the chrome's own bounds, so a touch anywhere on the chrome
+ * (including non-interactive regions) stays with the chrome and never
+ * reaches the page.
  *
  * All colours, typography and shapes come from the Material 3 theme
  * (Theme.Material3.DayNight.NoActionBar); no hard-coded chrome colours.
@@ -76,6 +79,9 @@ class AppChrome @JvmOverloads constructor(
     init {
         orientation = VERTICAL
         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        // Consume touches anywhere on the chrome (including non-interactive
+        // regions like the spacer) so they never fall through to the page.
+        isClickable = true
 
         // ---- top bar -------------------------------------------------------
         val bar = LinearLayout(context).apply {
@@ -194,15 +200,14 @@ class AppChrome @JvmOverloads constructor(
         redoButton.isEnabled = canRedo
     }
 
-    /** True when (x, y) falls inside the bar or the tool row — such gestures stay
-     * with the chrome and never reach the page. */
+    /**
+     * True when (x, y) falls inside the chrome's own bounds in PageView
+     * coordinates — such gestures stay with the chrome and never reach the page.
+     * A GONE/INVISIBLE chrome never hits.
+     */
     fun hits(x: Float, y: Float): Boolean =
-        childHits(x, y, 0) || childHits(x, y, 1)
-
-    private fun childHits(x: Float, y: Float, index: Int): Boolean {
-        val child = getChildAt(index)
-        return x >= child.left && x <= child.right && y >= child.top && y <= child.bottom
-    }
+        visibility == View.VISIBLE && bottom > top && right > left &&
+            rectContains(x, y, left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
 
     // ---- overflow menu -----------------------------------------------------
 

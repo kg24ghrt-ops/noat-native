@@ -65,11 +65,7 @@ class MathPaletteController @JvmOverloads constructor(
         }
     }
 
-    /** True when (x, y) falls inside the palette or Unicode row bounds. */
+    /** True when (x, y) falls inside the palette or the Unicode row bounds (each gates on visibility). */
     fun hits(x: Float, y: Float): Boolean =
         palette.hits(x, y) || unicodeRow.hits(x, y)
 }
-
-/** True when (x, y) falls inside [view]'s bounds. */
-private fun View.hits(x: Float, y: Float): Boolean =
-    x >= left && x <= right && y >= top && y <= bottom

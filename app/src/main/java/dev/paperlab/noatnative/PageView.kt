@@ -232,10 +232,6 @@ class PageView @JvmOverloads constructor(
         }
     }
 
-    /** True when (x, y) falls inside [view]'s bounds. */
-    private fun View.hits(x: Float, y: Float): Boolean =
-        x >= left && x <= right && y >= top && y <= bottom
-
     /**
      * A gesture starting inside the toolbar's or the math helper row's bounds
      * belongs to that child for its whole duration; every other gesture is
