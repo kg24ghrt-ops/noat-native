@@ -48,6 +48,9 @@ class TextInputView @JvmOverloads constructor(
 
     private val TAG = "NoatInput"
 
+    /** The active length cap ([MAX_TEXT_CHARS] for text, [MAX_MATH_CHARS] for math). */
+    private var maxChars = MAX_TEXT_CHARS
+
     init {
         layoutParams = ViewGroup.LayoutParams(1, 1)
         alpha = 0f
@@ -61,7 +64,29 @@ class TextInputView @JvmOverloads constructor(
 
     /** Replaces the length cap: [MAX_TEXT_CHARS] for text, [MAX_MATH_CHARS] for math. */
     fun setMaxChars(maxChars: Int) {
+        this.maxChars = maxChars
         filters = arrayOf(InputFilter.LengthFilter(maxChars))
+    }
+
+    /**
+     * Hardware-keyboard shortcuts: Ctrl+A/C/X/V select all / copy / cut / paste
+     * the draft, matching the action row ([TextEditActionRow]). The paste keeps
+     * the [maxChars] cap. Returns true when a shortcut was consumed.
+     */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (event.isCtrlPressed) {
+            val editable = text
+            when (keyCode) {
+                KeyEvent.KEYCODE_A -> {
+                    editable?.let { Selection.setSelection(it, 0, it.length) }
+                    return true
+                }
+                KeyEvent.KEYCODE_C -> return TextClipboard.copySelection(context, editable ?: return false)
+                KeyEvent.KEYCODE_X -> return TextClipboard.cutSelection(context, editable ?: return false)
+                KeyEvent.KEYCODE_V -> return TextClipboard.paste(context, editable ?: return false, maxChars)
+            }
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onDraw(canvas: Canvas) {

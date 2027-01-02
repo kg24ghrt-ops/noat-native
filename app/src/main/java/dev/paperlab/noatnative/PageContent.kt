@@ -14,6 +14,12 @@ import dev.paperlab.noatnative.math.MathLayout
  * [TextPaint.measureText] caret) or the typeset formula box for math
  * ([MathEngine.draw] with a small marker at the end of the box) — so zooming
  * needs no relayout.
+ *
+ * [selectionStart]/[selectionEnd] is the current selection within
+ * [item].text; when it is collapsed the caret is drawn instead of a
+ * highlight. A non-empty selection highlights each covered line (the whole
+ * formula box for math). Export never sees a draft, so the highlight is
+ * on-screen only.
  */
 class DraftState(
     /** The draft item with its retained (recomputed-on-change) layout. */
@@ -21,8 +27,15 @@ class DraftState(
     /** Caret offset within [item.text] (the EditText's selectionEnd). */
     val caretIndex: Int,
     /** The committed item being edited, hidden while the draft is shown. */
-    val hiddenOriginal: TextItem?
-)
+    val hiddenOriginal: TextItem?,
+    /** Selection start within [item.text] (<= [selectionEnd]). */
+    val selectionStart: Int = caretIndex,
+    /** Selection end within [item.text] (>= [selectionStart]). */
+    val selectionEnd: Int = caretIndex
+) {
+    /** True when the selection covers at least one character. */
+    val hasSelection: Boolean get() = selectionEnd > selectionStart
+}
 
 /**
  * Draws the complete page content through ONE shared path used by both the
@@ -59,6 +72,15 @@ class PageContent(
     }
 
     /**
+     * Selection highlight: a translucent fixed-tint fill (same blue for all
+     * sheets; the page/ink are theme-independent and so is the selection).
+     */
+    private val selectionPaint = Paint().apply {
+        color = Color.argb(64, 67, 70, 229)
+        style = Paint.Style.FILL
+    }
+
+    /**
      * Draws paper, committed text (hiding [draft]'s original when a draft is
      * shown), strokes, and — when [draft] is not null — the draft text/math
      * and caret. Export passes `draft = null`, so no draft or caret is
@@ -77,25 +99,40 @@ class PageContent(
      * invalid draws as its plain source text, so the draft is never invisible. */
     private fun drawDraft(canvas: Canvas, draft: DraftState) {
         val item = draft.item
+        val base = baselineY(item.lineIndex)
         if (item.kind == ItemKind.MATH) {
             val math = item.mathLayout
-            if (math == null) {
-                canvas.drawText(item.text, item.x, baselineY(item.lineIndex), textPaint)
-                val caretX = item.x + textPaint.measureText(item.text)
-                val baseline = baselineY(item.lineIndex)
-                canvas.drawLine(caretX, baseline - TEXT_SIZE_PT, caretX, baseline + BASELINE_LIFT_PT, caretPaint)
+            if (math == null || math.isFallback) {
+                if (draft.hasSelection) {
+                    canvas.drawRect(item.x, base - TEXT_SIZE_PT, item.x + textPaint.measureText(item.text), base + BASELINE_LIFT_PT, selectionPaint)
+                }
+                canvas.drawText(item.text, item.x, base, textPaint)
+                if (!draft.hasSelection) {
+                    val caretX = item.x + textPaint.measureText(item.text)
+                    canvas.drawLine(caretX, base - TEXT_SIZE_PT, caretX, base + BASELINE_LIFT_PT, caretPaint)
+                }
                 return
             }
-            mathEngine.draw(canvas, math, item.x, baselineY(item.lineIndex))
-            drawMathMarker(canvas, item, math)
+            if (draft.hasSelection) {
+                canvas.drawRect(item.x, base - math.height, item.x + math.width, base + math.depth, selectionPaint)
+            }
+            mathEngine.draw(canvas, math, item.x, base)
+            if (!draft.hasSelection) drawMathMarker(canvas, item, math)
             return
         }
         val layout = item.layout ?: return
+        if (draft.hasSelection) {
+            for (rect in selectionRects(layout.lines, draft.selectionStart, draft.selectionEnd) { s, e ->
+                textPaint.measureText(item.text, s, e)
+            }) {
+                canvas.drawRect(rect.minX, rect.minY, rect.maxX, rect.maxY, selectionPaint)
+            }
+        }
         for ((n, line) in layout.lines.withIndex()) {
             if (line.end <= line.start) continue
             canvas.drawText(item.text, line.start, line.end, item.x, baselineY(item.lineIndex + n), textPaint)
         }
-        drawCaret(canvas, item, layout, draft.caretIndex)
+        if (!draft.hasSelection) drawCaret(canvas, item, layout, draft.caretIndex)
     }
 
     /** Math draft caret: a small vertical marker at the end of the formula box. */

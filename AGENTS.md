@@ -112,6 +112,28 @@ this PR.
   Insert answer (splices the final answer's LaTeX into the draft). Unsupported
   input reports a message instead of crashing. Apache Commons Math 3 added as a
   dependency (Laguerre/Brent backends); no bitmap caches.
+- **M6.1 — proper copy & paste in the text editor: done (this PR).** Open
+  TEXT and MATH edit sessions support real selection: tap-to-place-caret,
+  drag-to-select from the press point (slop-scaled in page units), long-press
+  to select the pressed word, select-all, cut/copy/paste — all on the draft's
+  own selection. The selection renders as a translucent theme-independent tint
+  in the on-screen canvas draft path (wrapped line rects via [TextSelection],
+  the full formula box for math); exports never see it. A slim selection action
+  row pinned directly below the top chrome while a session is open offers
+  Select all / Cut / Copy / Paste chips (non-focusable so the keyboard stays
+  up; touch areas consumed by the row; Cut/Copy disabled without a selection,
+  Paste disabled when the clipboard holds no text — refreshed on clipboard and
+  selection changes). Hardware Ctrl+A/C/X/V do the same. The clipboard is
+  plain text via [TextClipboard] (never throws — returns success); paste is
+  truncated to the per-kind character cap, so the on-disk text-size contract
+  cannot be exceeded through the clipboard. MATH selects and copies the LaTeX
+  source itself. Selection/cut/copy/paste are draft-only operations: they still
+  commit as one history action per session; undo/redo, dirty flag and the save
+  path are unchanged. Caret placement was the prerequisite: the hidden input
+  could never be touched, so the caret previously could only end the text.
+  No stroke selection/copy/paste, no page-level paste of committed items, no
+  paint tool, no selection handles (drag-select + action row + keyboard
+  shortcuts carry the interaction). No new dependencies; no bitmap caches.
 - Rust: only later if a measured need appears (rule 6). No Rust in this PR.
 
 ## Invariants

@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.17.0 (2027-01-02) — M6.1: proper copy and paste in the text editor
+
+### Added
+- **Copy & paste support for open TEXT and MATH edit sessions.**
+  - Tap-to-place-caret inside the draft (previously the caret could only end
+    at the end of the text), drag-to-select from the press point, long-press
+    to select the pressed word, select-all, cut/copy/paste — all on the
+    draft's own selection.
+  - The selection is drawn by the on-screen canvas draft path as a
+    translucent theme-independent tint behind the wrapped text lines (or
+    behind the typeset formula box for math). Export never sees it.
+  - A slim selection action row pinned directly below the top chrome while an
+    edit session is open: Select all / Cut / Copy / Paste chips, non-focusable
+    (the keyboard stays up), touches consumed by the row, cut/copy disabled
+    without a selection and paste disabled when the clipboard holds no text
+    (refreshed on clipboard and selection changes).
+  - Plain-text clipboard via `TextClipboard` (never throws — returns
+    success); paste is truncated to the per-kind character cap, so the
+    on-disk text-size contract cannot be exceeded through the clipboard.
+  - Hardware keyboard: Ctrl+A / Ctrl+C / Ctrl+X / Ctrl+V perform the same
+    actions.
+  - MATH sessions select and copy the LaTeX source itself.
+- Paste/selection/cut/copy are draft-only operations: they still commit as
+  one history action per session, and every pre-commit invariant (dirty flag,
+  single linear history) is unchanged.
+
+### Not in this milestone
+- No stroke selection/copy/paste, no page-level paste of committed items, no
+  paint tool, no selection handles (drag-select + action row + keyboard
+  shortcuts carry the interaction).
+
 ## 1.16.0 (2027-01-02) — M6: math overhaul — subpackage, handwriting font, worked steps
 
 ### Changed

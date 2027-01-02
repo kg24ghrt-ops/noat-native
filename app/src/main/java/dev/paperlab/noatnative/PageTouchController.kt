@@ -63,8 +63,16 @@ class PageTouchController(
     private var textTapDownY = 0f
     private var textTapMoved = false
 
+    /** Tap/drag/long-press selection inside an open draft (TEXT/MATH tools). */
+    private val draftGesture = DraftSelectionGesture(textTool) {
+        canvas.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+    }
+
     private val tapSlopPx: Float
         get() = ViewConfiguration.get(host.context).scaledTouchSlop.toFloat()
+
+    /** Touch slop expressed in page units (the space gestures are decided in). */
+    private fun slopPageUnits(): Float = tapSlopPx / transform.scale
 
     private fun pageOf(x: Float, y: Float): ViewTransform.PagePos =
         transform.screenToPage(x - paddingLeft, y - paddingTop)
@@ -148,7 +156,16 @@ class PageTouchController(
 
     private fun beginSingle(event: MotionEvent, index: Int) {
         if (tool == Tool.TEXT || tool == Tool.MATH) {
-            // TEXT / MATH: nothing starts on down; the tap is decided on up.
+            // Down inside the open draft: the draft selection gesture owns
+            // this press (tap places the caret, drag selects, long-press
+            // selects the word). Everything else stays a tap decided on up.
+            val page = pageOf(event, index)
+            val bounds = textTool.draftHitBounds()
+            if (bounds != null && canvas.onSheet(page.x, page.y)
+                && rectContains(page.x, page.y, bounds.minX, bounds.minY, bounds.maxX, bounds.maxY)
+            ) {
+                draftGesture.onDown(page.x, page.y, event.eventTime)
+            }
             active = true
             textTapDownX = event.getX(index)
             textTapDownY = event.getY(index)
@@ -180,8 +197,14 @@ class PageTouchController(
 
         when (tool) {
             Tool.TEXT, Tool.MATH -> {
-                // One-finger drag does nothing in the TEXT / MATH tool; only
-                // track whether the press moved past touch slop (tap vs drag).
+                if (draftGesture.inProgress) {
+                    val cp = pageOf(event, 0)
+                    draftGesture.onMove(cp.x, cp.y, event.eventTime, slopPageUnits())
+                    return
+                }
+                // One-finger drag outside the draft does nothing in the TEXT /
+                // MATH tool; only track whether the press moved past touch
+                // slop (tap vs drag).
                 if (!textTapMoved) {
                     val dx = event.getX(0) - textTapDownX
                     val dy = event.getY(0) - textTapDownY
@@ -239,7 +262,13 @@ class PageTouchController(
         if (!wasActive) return
 
         when (tool) {
-            Tool.TEXT, Tool.MATH -> handleTextTapUp(event)
+            Tool.TEXT, Tool.MATH -> {
+                if (draftGesture.inProgress) {
+                    draftGesture.onUp()
+                    return
+                }
+                handleTextTapUp(event)
+            }
             Tool.ERASER -> {
                 val page = pageOf(event, 0)
                 canvas.eraseUnder(page.x, page.y, eraserRadiusPageUnits)
@@ -301,6 +330,7 @@ class PageTouchController(
      * both views.
      */
     private fun cancelCurrent(eventTimeMs: Long) {
+        draftGesture.reset()
         when (tool) {
             Tool.ERASER -> {
                 val restored = renderer.cancelErase()
