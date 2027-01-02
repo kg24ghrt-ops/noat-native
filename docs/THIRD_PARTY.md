@@ -1,5 +1,15 @@
 # Third-party libraries
 
+## org.apache.commons:commons-math3 3.6.1
+
+- **Purpose**: the "real Java calculation engine" behind the math solver — arbitrary-degree polynomial equations (via `LaguerreSolver.solveAllComplex`) and transcendental equations (via `BrentSolver` bracketed by sign-change scanning), instead of hand-rolled cases. The hand-written exact-rational path is kept for linear/quadratic equations and for per-operation steps.
+- **Home**: https://commons.apache.org/proper/commons-math/
+- **Maven coordinates**: `org.apache.commons:commons-math3:3.6.1` (mavenCentral)
+- **License**: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+- **How we use it**: `dev.paperlab.noatnative.math.solver.NumericEngine` is the only caller: `NumericEngine.solvePolynomialAll` (all roots incl. complex, for polynomial equations of degree ≥ 3) and `NumericEngine.findRoots` (real roots of f(x) = lhs − rhs via bracketing on a uniform grid refined by Brent's method, default range [-100, 100]); `NumericEngine.evaluateAt` evaluates the symbolic AST numerically. Exact rational arithmetic is still used for steps and for linear/quadratic equations.
+- **Cost**: adds ~1.3 MB of dex. User-requested engine (math overhaul), not speculative.
+- **Scope**: added in version 1.16.0.
+
 ## jlatexmath-android 0.2.0
 
 - **Purpose**: typesets LaTeX math formulas onto an Android Canvas (used for the

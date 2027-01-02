@@ -77,7 +77,7 @@ object MathStepsDialog {
                 addLabel(root, "${index + 1}. ${step.description}", onSurface, 14f, false)
                 root.addView(FormulaRow(context, mathEngine, step.latex, padPx))
             }
-            addLabel(root, context.getString(R.string.steps_answer), muted, 11f, true)
+            addLabel(root, context.getString(R.string.steps_answer).uppercase(), onSurface, 12f, true)
             root.addView(FormulaRow(context, mathEngine, solution.resultLatex, padPx))
         }
 

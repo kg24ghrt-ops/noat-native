@@ -12,6 +12,10 @@ enum class Kind {
     SOLVE_LINEAR,
     /** One unknown, '=' with degree 2. */
     SOLVE_QUADRATIC,
+    /** One unknown, polynomial of any degree ≥ 3 (Laguerre's method). */
+    SOLVE_POLYNOMIAL,
+    /** One unknown, non-polynomial equation (Brent's method). */
+    SOLVE_NUMERIC,
     /** Unsupported or unparseable input; see [Solution.message]. */
     UNSUPPORTED
 }
@@ -78,22 +82,26 @@ object StepSolver {
         }
     }
 
+    private var lastParseError: String = ""
+
     private fun parse(s: String): Expr? = try {
         LatexParser.parseExpression(s)
     } catch (e: ParseException) {
+        lastParseError = e.message ?: "unparseable LaTeX"
         null
     } catch (e: Exception) {
+        lastParseError = e.message ?: "unexpected parser error"
         null
     }
 
     private fun parseFailure() =
-        Solution(Kind.UNSUPPORTED, emptyList(), "", "Could not parse the formula. Check the LaTeX and try again.")
+        Solution(Kind.UNSUPPORTED, emptyList(), "", "Invalid formula: ${lastParseError.ifEmpty { "the expression could not be parsed." }}")
 
     // ---------- differentiate ----------
 
     private fun differentiate(body: String, variable: String): Solution {
         val e = parse(body)
-            ?: return Solution(Kind.UNSUPPORTED, emptyList(), "", "Could not parse the function to differentiate.")
+            ?: return Solution(Kind.UNSUPPORTED, emptyList(), "", "Invalid formula to differentiate: ${lastParseError.ifEmpty { "the function could not be parsed." }}")
         if (freeSymbols(e).size > 1 || (freeSymbols(e).isNotEmpty() && variable !in freeSymbols(e))) {
             val extra = freeSymbols(e) - variable
             if (extra.isNotEmpty()) {

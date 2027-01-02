@@ -99,12 +99,12 @@ class SolverEquationTest {
     }
 
     @Test
-    fun `cubic equation is unsupported not fatal`() {
+    fun `cubic equation is solved via the polynomial engine`() {
         val s = StepSolver.solve("x^{3} = 1")
-        assertEquals(Kind.UNSUPPORTED, s.kind)
-        assertTrue(s.steps.isEmpty())
-        assertTrue(s.resultLatex.isEmpty())
-        assertTrue(s.message.isNotEmpty())
+        // Since the Commons Math integration, cubics solve: x = 1 and a complex conjugate pair.
+        assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
+        assertTrue(s.resultLatex.contains("x = 1"))
+        assertTrue(s.steps.isNotEmpty())
     }
 
     @Test

@@ -39,8 +39,17 @@
   - numeric evaluation with step-by-step substitution, symbolic simplification
     (combine like terms, fold constants), solving linear and quadratic
     equations (real and complex roots, by the quadratic formula, with
-    \Delta shown), and symbolic differentiation (power/product/quotient/
-    chain rules), each step with a plain-English description and LaTeX.
+    \Delta shown), solving polynomial equations of ANY degree (Laguerre's
+    method) and transcendental equations (Brent's method with bracket
+    scanning) — both via the real packaged Java math engine, Apache Commons
+    Math 3 (`org.apache.commons:commons-math3:3.6.1`, Apache-2.0,
+    docs/THIRD_PARTY.md, depended on since this version). Polynomial roots
+    include complex ones (a ± bi); irreducible inputs report why instead of
+    crashing. And symbolic differentiation (power/product/quotient/chain
+    rules), each step with a plain-English description and LaTeX. Free-form
+    input is not restricted to the palette: any LaTeX the keyboard can type
+    goes through the same pipeline, and unparseable input reports the exact
+    parse error ("Invalid formula: <reason>").
   Steps open in a dialog (descriptions + typeset formulas on a paper
   backing). "Copy steps" copies a plain-text rendering; "Insert answer"
   splices the final answer's LaTeX into the draft at the caret. Unsupported

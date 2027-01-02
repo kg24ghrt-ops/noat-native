@@ -104,11 +104,14 @@ this PR.
   keep cmmi/cmsy. A pure-Kotlin solver package `dev.paperlab.noatnative.math.solver`
   (no Android deps) actually calculates MATH drafts: LaTeX-subset parse, exact
   BigInteger rationals, numeric evaluation with steps, symbolic simplification,
-  linear/quadratic solves (real & complex roots) and symbolic differentiation with
-  plain-English steps. A worked-steps dialog (function-icon button in the palette
+  linear/quadratic solves (real & complex roots), polynomial solves of ANY degree
+  (Laguerre) and transcendental solves (Brent) via Apache Commons Math 3, and
+  symbolic differentiation with plain-English steps. Free-form typed input (not
+  locked to the palette); invalid formulas report the parse error. A worked-steps dialog (function-icon button in the palette
   chip row) shows the steps typeset on paper-colored rows, with Copy steps and
   Insert answer (splices the final answer's LaTeX into the draft). Unsupported
-  input reports a message instead of crashing. No new dependencies, no bitmap caches.
+  input reports a message instead of crashing. Apache Commons Math 3 added as a
+  dependency (Laguerre/Brent backends); no bitmap caches.
 - Rust: only later if a measured need appears (rule 6). No Rust in this PR.
 
 ## Invariants

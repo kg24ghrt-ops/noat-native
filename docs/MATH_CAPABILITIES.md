@@ -8,7 +8,8 @@ bundled handwriting-style TeX Gyre Chorus via a same-path asset override of
 `DefaultTeXFont.xml`; Greek glyphs keep the default cmmi10 metrics (Chorus has
 no Greek coverage). All math sources and tests now live in
 `dev.paperlab.noatnative.math`; the worked-steps solver lives in
-`dev.paperlab.noatnative.math.solver` (pure Kotlin, no Android dependencies).
+`dev.paperlab.noatnative.math.solver` (pure Kotlin; the numeric backends —
+Laguerre/Brent — call Apache Commons Math 3, see docs/THIRD_PARTY.md).
 
 ## Audit method
 
