@@ -310,6 +310,9 @@ class FrontBufferedLiveSurface @JvmOverloads constructor(
             canvas.drawPath(path, LiveStrokeDrawer.paint)
             canvas.restore()
         }
+        // NOTE: rebuildFull collapses the whole stroke into ONE batch, so after a full
+        // redraw a later tail clear redraws the entire stroke (clipped to the small rect).
+        // Correct, bounded, and only until the next stroke begins; kept simple on purpose.
         inkTracker.rebuildFull(points)
     }
 
