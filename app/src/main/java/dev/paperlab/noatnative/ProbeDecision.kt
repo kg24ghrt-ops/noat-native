@@ -53,3 +53,12 @@ sealed class ProbeDecision {
         }
     }
 }
+
+/**
+ * Builds the single per-process probe log line (pure, unit-testable).
+ *
+ * Format: `sdk=<sdkInt> device=<manufacturer> <model> result=<supported|unsupported> reason=<reason>`
+ * Example: `sdk=35 device=Xiaomi 22071219SC result=supported reason=render ok`
+ */
+fun probeLogLine(sdkInt: Int, manufacturer: String, model: String, supported: Boolean, reason: String): String =
+    "sdk=$sdkInt device=$manufacturer $model result=${if (supported) "supported" else "unsupported"} reason=$reason"
