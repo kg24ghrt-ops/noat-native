@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.15.2 (2027-01-02) — fix: tool-row taps intercepted by the page; chrome restyled (M3)
+## 1.15.2 (2027-01-02) — fix: tool-row taps intercepted by the page (no visual change)
 
 ### Fixed
 - **Tool-row buttons (Pen / Eraser / Text / Math) work again.**
@@ -19,29 +19,14 @@
   `MathPaletteController.hits` delegates to those; the unused
   `PageView`-local `View.hits` extension was removed; `PageTouchController`
   itself contains no bounds hit tests and only receives page-area touches.
-- The overflow `contentDescription` is now "More".
-- Non-interactive regions of the chrome (spacer, capsule padding, 16dp
-  margin strips), of the math palette (panel background) and of the TEXT
-  Unicode row are now consumed by the container views themselves
-  (`isClickable = true`) instead of falling through to the page gesture
-  machine. The palette/row hit tests also ignore a VISIBLE-but-not-yet-laid-out
-  view (zero width/height).
+- Non-interactive regions of the chrome (spacer), of the math palette (panel
+  background) and of the TEXT Unicode row are now consumed by the container
+  views themselves (`isClickable = true`) instead of falling through to the
+  page gesture machine. The palette/row hit tests also ignore a
+  VISIBLE-but-not-yet-laid-out view (zero width/height).
 
-### Changed (chrome cosmetics)
-- Top bar background follows the theme (Material 3 `colorSurface` via
-  `MaterialColors` at runtime — light theme now matches the cream page, the
-  paper colour is unchanged; dark theme gets its dark surface).
-- Undo / Redo / overflow are compact Material 3 icon buttons
-  (`Widget.Material3.Button.IconButton`): 48dp touch target, 24dp icon,
-  contentDescription set ("Undo" / "Redo" / "More"); disabled states use the
-  M3 disabled tint.
-- Tool row kept as a floating capsule but tightened: full-round corners,
-  `colorSurfaceContainerHighest` background, 16dp horizontal margins, theme
-  segmented-button colours (checked = `secondaryContainer` /
-  `onSecondaryContainer`; unchecked = transparent with `onSurfaceVariant`
-  content and an `outlineVariant` stroke), equal-width segments with 22dp
-  icons and 13sp labels, selected tool clearly visible. The row keeps its
-  48dp height to honour the ≥ 48dp touch-target rule.
+No visual change: the chrome looks exactly as on 1.15.1; only the touch
+interception is fixed.
 
 ## 1.15.1 (2027-01-02) — fix: bounded inner join for near-reversal turns (black needles)
 
