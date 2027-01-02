@@ -42,9 +42,36 @@ class PaperRenderer(private val paperColor: Int) {
     /** Reused clip rect for the per-draw culling test (no per-call allocation). */
     private val clipRect = Rect()
 
-    /** Draws the complete paper background onto [canvas] (page units). */
-    fun draw(canvas: Canvas) {
+    /**
+     * Draws the complete paper background onto [canvas] (page units). The cream
+     * fill uses the paper-grain AGSL shader when [useShaders] (a hardware
+     * canvas) and [ShaderSupport.enabled]; the software Bitmap canvas used by
+     * PNG export / gallery save can never draw a RuntimeShader, so exports use
+     * the plain fill. A shader failure disables shaders process-wide and falls
+     * back to the plain fill for the rest of the process.
+     */
+    fun draw(canvas: Canvas, useShaders: Boolean) {
+        if (useShaders && ShaderSupport.enabled && ShaderDecision.ENABLE_SHADERS) {
+            try {
+                val grain = InkShaders.paperPaint(paperColor)
+                if (grain != null) {
+                    canvas.drawPaint(grain)
+                    drawRuledAndMargin(canvas)
+                    return
+                }
+            } catch (t: Throwable) {
+                ShaderSupport.onShaderFailure()
+                canvas.drawPaint(fillPaint)
+                drawRuledAndMargin(canvas)
+                return
+            }
+        }
         canvas.drawPaint(fillPaint)
+        drawRuledAndMargin(canvas)
+    }
+
+    /** Draws ruling and the margin line (shared by the grain and plain fill paths). */
+    private fun drawRuledAndMargin(canvas: Canvas) {
         if (!canvas.getClipBounds(clipRect)) {
             clipRect.set(0, 0, PAGE_WIDTH.toInt(), PAGE_HEIGHT.toInt())
         }

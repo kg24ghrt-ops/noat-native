@@ -47,10 +47,10 @@ class PageView @JvmOverloads constructor(
     private lateinit var pageInsets: PageInsets
     internal var toolbarBottom = 0
     private lateinit var frameMetricsWatcher: FrameMetricsWatcher
-    private val canvas = InkCanvasView(context)
-    private val liveView = LiveStrokeView(context)
+    internal val canvas = InkCanvasView(context)
+    internal val liveView = LiveStrokeView(context)
     private lateinit var chrome: AppChrome
-    private lateinit var touchController: PageTouchController
+    internal lateinit var touchController: PageTouchController
     private var toolbarGesture = false
 
     /** Gallery save request code forwarded to [MainActivity]. */
@@ -282,54 +282,6 @@ class PageView @JvmOverloads constructor(
         super.onDetachedFromWindow()
         liveController.release()
     }
-
-    /**
-     * Re-fits or clamps the sheet to the current viewport: fitWidth on the first
-     * non-empty viewport, then re-fit if the user has not transformed (adapts to
-     * insets/rotation) or clamp to preserve the user's zoom/pan.
-     */
-    internal fun refitOrClamp() {
-        transform.refitOrClamp(
-            viewportWidth.toFloat(),
-            viewportHeight.toFloat(),
-            toolbarBottom.toFloat()
-        )
-        applyTransform()
-    }
-
-    /**
-     * Applies [transform] to both child views and refreshes the eraser radius
-     * (10 dp on screen at the current scale). Fully invalidates both views.
-     */
-    fun applyTransform() {
-        canvas.viewTransform = transform
-        liveView.viewTransform = transform
-        val radius = dpToPageUnits(10f, context.resources.displayMetrics.density, transform.scale)
-        touchController.eraserRadiusPageUnits = radius
-        canvas.eraserRadiusPageUnits = radius
-        canvas.invalidate()
-        liveView.invalidate()
-    }
-
-    /**
-     * Zooms around [zoomX]/[zoomY] (the PREVIOUS focal point) by [factor], pans by
-     * [panX]/[panY] (current minus previous focal), clamps, and applies. Two fingers.
-     */
-    internal fun zoomAndPan(zoomX: Float, zoomY: Float, panX: Float, panY: Float, factor: Float) {
-        transform.zoomAround(zoomX, zoomY, factor)
-        transform.panBy(panX, panY)
-        transform.clamp(viewportWidth.toFloat(), viewportHeight.toFloat(), toolbarBottom.toFloat())
-        applyTransform()
-        transform.userTransformed = true
-    }
-
-    /** The canvas's real viewport width (view size minus horizontal padding). */
-    internal val viewportWidth: Int
-        get() = (width - paddingLeft - paddingRight).coerceAtLeast(0)
-
-    /** The canvas's real viewport height (view size minus vertical padding). */
-    internal val viewportHeight: Int
-        get() = (height - paddingTop - paddingBottom).coerceAtLeast(0)
 
     private fun refreshChrome() {
         chrome.setCanUndo(renderer.canUndo)

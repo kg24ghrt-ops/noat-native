@@ -96,6 +96,18 @@ class InkCanvasView @JvmOverloads constructor(
     /** Callback for live-path updates; set by PageView after both views exist. */
     internal var onLivePathChanged: () -> Unit = {}
 
+    /** Registers the one-shot invalidate hook fired when the AGSL probe enables shaders. */
+    private val probeHook: (Boolean) -> Unit = { enabled ->
+        if (enabled) postInvalidateOnAnimation()
+    }
+
+    init {
+        // The probe runs on a background thread; when it turns shaders on it
+        // posts this hook to the main thread (ShaderProbe.postEnabledChanged),
+        // which requests exactly one redraw so grain shows without a redraw.
+        ShaderSupport.onEnabledChanged = probeHook
+    }
+
     fun bind(renderer: StrokeRenderer) {
         this.renderer = renderer
     }
@@ -184,7 +196,8 @@ class InkCanvasView @JvmOverloads constructor(
             Canvas(bitmap).apply {
                 scale(scale, scale)
                 clipRect(0f, 0f, PAGE_WIDTH, PAGE_HEIGHT)
-                content.drawContent(this, r, null)
+                // Software Bitmap canvas: never give it a RuntimeShader.
+                content.drawContent(this, r, null, useShaders = false)
                 if (livePath != null && !livePath.isEmpty) drawPath(livePath, livePaint)
             }
         }
@@ -200,7 +213,7 @@ class InkCanvasView @JvmOverloads constructor(
         canvas.translate(t.tx, t.ty)
         canvas.scale(t.scale, t.scale)
         canvas.clipRect(0f, 0f, PAGE_WIDTH, PAGE_HEIGHT)
-        renderer?.let { content.drawContent(canvas, it, draft) }
+        renderer?.let { content.drawContent(canvas, it, draft, useShaders = canvas.isHardwareAccelerated) }
         canvas.restore()
         val m = metrics ?: return
         if (!showMetrics) return

@@ -26,3 +26,4 @@ vcs.xml
 
 # Local Android SDK download (not part of the project).
 .android-sdk/
+.kotlin/

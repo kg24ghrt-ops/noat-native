@@ -36,7 +36,12 @@ object StrokeOutline {
         val endCenter: Pt,
         val endRadius: Float,
         /** Bounding box of the whole outline (finite, closed, contains it). */
-        val bounds: Bounds
+        val bounds: Bounds,
+        /**
+         * Per-point half widths (0..n-1), used by the inner-rail join decision at
+         * tight turns. Empty in synthetic test fixtures built by hand.
+         */
+        val halfWidths: List<Float> = emptyList()
     ) {
         /** True when the outline has no area (empty input). */
         val isEmpty: Boolean
@@ -100,7 +105,8 @@ object StrokeOutline {
             left, right,
             Pt(pts[0].x, pts[0].y), halfWidths[0],
             Pt(pts[n - 1].x, pts[n - 1].y), halfWidths[n - 1],
-            bounds
+            bounds,
+            halfWidths.toList()
         )
     }
 

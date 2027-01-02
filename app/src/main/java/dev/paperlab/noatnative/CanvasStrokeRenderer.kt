@@ -1,7 +1,6 @@
 package dev.paperlab.noatnative
 
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.Rect
@@ -36,7 +35,7 @@ import kotlin.math.min
  * works.
  */
 class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer {
-    private val store = StrokeStore()
+    internal val store = StrokeStore()
     private val livePath = Path()
     /** All captured (raw) points, used for simplification at commit. */
     private val livePoints = ArrayList<PointF>()
@@ -44,6 +43,8 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
     private val liveWidths = ArrayList<Int>()
     /** Kept points (subset used at commit) maintained by the shared filter, used to build the live outline. */
     private val keptFilter = KeptPointFilter()
+    /** Causal, speed-adaptive smoother applied BEFORE [keptFilter] when enabled. */
+    private val pointSmoother = PointSmoother()
     private val widthTracker = WidthTracker()
     private val color = 0xFF000000.toInt()
     private val width = PEN_WIDTH_PT
@@ -59,17 +60,18 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
     /** Last live point; seeds the dirty rect after [takeDirtyBounds]. */
     private var lastLivePoint: PointF? = null
 
-    private val finishedPaint = Paint().apply {
-        isAntiAlias = true
-        style = Paint.Style.FILL
-    }
+    /** Reused scratch for the last smoothed point (no per-event allocation). */
+    private val lastLivePointScratch = PointF()
+
+    /** Draws committed finished strokes (grain or plain fallback); one per process. */
+    private val finishedStrokeDrawer = FinishedStrokeDrawer()
 
     /** Draws committed text and math items and lays out math items once the engine is ready. */
-    private val textDrawer = CanvasTextDrawer(mathEngine, textPaint())
+    internal val textDrawer = CanvasTextDrawer(mathEngine, textPaint())
 
     private var inputDelayMs = 0L
-    private var pointCountRawTotal = 0
-    private var pointCountKeptTotal = 0
+    internal var pointCountRawTotal = 0
+    internal var pointCountKeptTotal = 0
 
     override fun beginStroke(point: PointF, eventTime: Long) {
         livePath.reset()
@@ -77,14 +79,20 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         liveWidths.clear()
         keptFilter.reset()
         widthTracker.reset()
+        pointSmoother.reset()
         dirtyBounds.setEmpty()
         lastLivePoint = point
         val firstByte = widthTracker.add(point.x, point.y, eventTime)
+        val firstKept = if (PointSmoothing.ENABLE_POINT_SMOOTHING) {
+            pointSmoother.add(point.x, point.y, eventTime)
+        } else {
+            StrokeOutline.Pt(point.x, point.y)
+        }
         livePoints.add(point)
         liveWidths.add(firstByte)
-        keptFilter.add(LivePoint(point.x, point.y, firstByte))
+        keptFilter.add(LivePoint(firstKept.x, firstKept.y, firstByte))
         rebuildLiveOutlineFromKept()
-        expandDirty(point.x, point.y)
+        expandDirty(firstKept.x, firstKept.y)
         // NOTE: do NOT clear redo here. add() on commit clears redo, so a
         // cancelled touch no longer wipes the redo stack.
     }
@@ -93,13 +101,21 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         val byte = widthTracker.add(point.x, point.y, eventTimeMs)
         livePoints.add(point)
         liveWidths.add(byte)
-        lastLivePoint = point
-        expandDirty(point.x, point.y)
+        // Smoothing runs BEFORE simplification and before anything that reads
+        // the kept stream, so the live and committed geometry are identical.
+        val kept = if (PointSmoothing.ENABLE_POINT_SMOOTHING) {
+            pointSmoother.add(point.x, point.y, eventTimeMs)
+        } else {
+            StrokeOutline.Pt(point.x, point.y)
+        }
+        lastLivePointScratch.set(kept.x, kept.y)
+        lastLivePoint = lastLivePointScratch
+        expandDirty(kept.x, kept.y)
         // Incremental simplification via the shared filter: keep the point if
         // it is far enough from the last kept point. This keeps the live
         // outline aligned with the kept points used at commit, so the stroke
         // does not change shape on lift.
-        if (keptFilter.add(LivePoint(point.x, point.y, byte))) {
+        if (keptFilter.add(LivePoint(kept.x, kept.y, byte))) {
             // Rebuild the live outline from the kept points only (not raw points).
             // This is O(k) per kept-point addition where k is kept count — not
             // O(n) per raw point — and uses the same [StrokeBuilder.buildOutlinePath]
@@ -136,6 +152,7 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         liveWidths.clear()
         keptFilter.reset()
         widthTracker.reset()
+        pointSmoother.reset()
         lastLivePoint = null
         dirtyBounds.setEmpty()
     }
@@ -154,6 +171,7 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         inputDelayMs = 0L
         pointCountRawTotal = 0
         pointCountKeptTotal = 0
+        pointSmoother.reset()
     }
 
     /**
@@ -166,6 +184,7 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         liveWidths.clear()
         keptFilter.reset()
         widthTracker.reset()
+        pointSmoother.reset()
         lastLivePoint = null
         dirtyBounds.setEmpty()
     }
@@ -266,41 +285,10 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         get() = store.all
 
     /** Converts the page to [StrokeData] strokes and text items for saving. */
-    override fun snapshotPage(): PageSnapshot = PageSnapshot(
-        strokes = store.all.map { s ->
-            StrokeData(
-                color = s.color,
-                width = s.width,
-                points = s.points.zip(s.widthBytes) { pt, w ->
-                    StrokePoint(pt.x, pt.y, w)
-                }
-            )
-        },
-        texts = store.texts.toList()
-    )
+    override fun snapshotPage(): PageSnapshot = buildSnapshot()
 
     /** Rebuilds finished strokes and text items; layouts math once the engine is ready; marks the page saved. */
-    override fun loadPage(strokes: List<StrokeData>, texts: List<TextItem>) {
-        // .noat stores only the simplified points, so raw == kept for loaded strokes.
-        pointCountRawTotal = 0
-        pointCountKeptTotal = 0
-        val geometry = strokes.map { s ->
-            val pts = s.points.map { PointF(it.x, it.y) }
-            val widths = s.points.map { it.widthByte }
-            pointCountRawTotal += pts.size
-            pointCountKeptTotal += pts.size
-            StrokeBuilder.geometry(pts, widths, s.color, s.width, pts.size, pts.size)
-        }
-        val textItems = texts.map { t ->
-            val item = TextItem(t.text, t.x, t.lineIndex, t.kind)
-            if (t.kind == ItemKind.TEXT) {
-                item.layout = textDrawer.computeTextLayout(t.text, t.x, t.lineIndex)
-            }
-            item
-        }
-        store.replaceWith(geometry, textItems)
-        textDrawer.layoutMathItems(store.texts)
-    }
+    override fun loadPage(strokes: List<StrokeData>, texts: List<TextItem>) = loadSnapshot(strokes, texts)
 
     override val inProgressPath: Path        get() = livePath
     override val lastInputDelayMs: Long
@@ -344,16 +332,7 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         // [Canvas.getClipBounds] works on all API levels (unlike
         // [Canvas.quickReject], API 30+). Fetch once per call; cull at stroke
         // level, then per chunk. Outlines are drawn FILL with antialiasing.
-        if (!canvas.getClipBounds(clipRect)) return
-        for (s in store.all) {
-            if (s in pendingErase) continue // erased this drag: hide until completeErase commits
-            if (!intersects(clipRect, s.bounds)) continue
-            finishedPaint.color = s.color
-            for (c in s.drawChunks) {
-                if (!intersects(clipRect, c.bounds)) continue
-                canvas.drawPath(c.path, finishedPaint)
-            }
-        }
+        finishedStrokeDrawer.draw(canvas, store, pendingErase)
     }
 
     override fun drawText(canvas: Canvas, hidden: TextItem?) {
@@ -388,11 +367,4 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         livePath.addPath(StrokeBuilder.buildOutlinePath(pts, widths))
     }
 
-    /** True when [clip] (a [Rect]) and [bounds] (a [RectF]) overlap. No allocation. */
-    private fun intersects(clip: Rect, bounds: RectF): Boolean {
-        return bounds.left < clip.right.toFloat()
-            && bounds.right > clip.left.toFloat()
-            && bounds.top < clip.bottom.toFloat()
-            && bounds.bottom > clip.top.toFloat()
-    }
 }
