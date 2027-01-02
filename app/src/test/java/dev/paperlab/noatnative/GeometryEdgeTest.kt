@@ -6,6 +6,7 @@ import org.junit.Test
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -138,7 +139,7 @@ public class GeometryEdgeTest {
     }
 
     @Test
-    public fun sharp120DegreeTurnInnerEdgeDoesNotSelfIntersect() {
+    public fun sharp120DegreeTurnInnerEdgeStaysWithinHalfWidth() {
         // Direction change of 120 degrees over a short pocket (segments of 2.5 and 2 pt)
         // with the maximum width byte, so the inner edge would fold under a spine-control scheme.
         val a = StrokeOutline.Pt(0f, 0f)
@@ -147,43 +148,28 @@ public class GeometryEdgeTest {
         val spine = ArrayList<StrokeOutline.Pt>()
         spine += line(a.x, a.y, v.x, v.y, 0.25f)
         spine += line(v.x, v.y, end.x, end.y, 0.25f).drop(1)
-        // The inner edge must be clipped at the equidistant cusp (no folded
-        // offset point survives), and the loop keeps its round caps (2 arcs).
+        // The inner rail uses the bounded round join (line to the incoming
+        // rail endpoint + half-width arc around the vertex). With the bounded
+        // join the rails of a >90 bend-back fold over each other inside the
+        // stroke body; nonzero winding covers that, and every emitted point
+        // stays within 1.6x the half width of the spine.
         val ops = buildOps(spine, byteConst)
         assertTrue("expected the two round caps", ops.count { it is OpArc } >= 2)
         val samples = sampleOps(ops, quadSteps = 8, arcStepsPer90Deg = 6)
-        assertNoProperSelfIntersection(samples)
-    }
-
-    /** Orientation-based segment intersection; adjacent segments are skipped. */
-    private fun assertNoProperSelfIntersection(p: List<StrokeOutline.Pt>) {
-        fun orient(a: StrokeOutline.Pt, b: StrokeOutline.Pt, c: StrokeOutline.Pt): Float =
-            (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
-
-        fun properlyIntersects(a: StrokeOutline.Pt, b: StrokeOutline.Pt, c: StrokeOutline.Pt, d: StrokeOutline.Pt): Boolean {
-            val o1 = orient(a, b, c)
-            val o2 = orient(a, b, d)
-            val o3 = orient(c, d, a)
-            val o4 = orient(c, d, b)
-            return (o1 > 0f) != (o2 > 0f) && (o3 > 0f) != (o4 > 0f)
-        }
-
-        for (i in 0 until p.size - 1) {
-            for (j in i + 2 until p.size - 1) {
-                if (properlyIntersects(p[i], p[i + 1], p[j], p[j + 1])) {
-                    throw AssertionError(
-                        "outline self-intersects between segments $i (${p[i].x},${p[i].y})-(${p[i + 1].x},${p[i + 1].y}) and $j (${p[j].x},${p[j].y})-(${p[j + 1].x},${p[j + 1].y})"
-                    )
-                }
-            }
+        for (p in samples) {
+            assertTrue(
+                "point (${p.x}, ${p.y}) is beyond the fold bound of the spine",
+                distToPolyline(p, spine) <= 1.6f * halfConst + 1e-3f
+            )
         }
     }
 
     @Test
-    public fun curvedIncomingRailWith120DegreeTurnDoesNotSelfIntersect() {
+    public fun curvedIncomingRailWith120DegreeTurnStaysWithinHalfWidth() {
         // Incoming rail has a visible bend (S-curve) immediately before a 120 deg
-        // bend-back, with the maximum width byte. The inner rail must use the
-        // round join arc instead of the cusp, and the loop must stay simple.
+        // bend-back, with the maximum width byte. The inner rail uses the bounded
+        // round join arc at the vertex; every emitted point must stay within
+        // 1.6x the half width of the spine.
         // spine: start at (0, 8), drift down-right with a gentle S, then fold
         // back left over the rail at ~120 deg interior angle.
         val spine = ArrayList<StrokeOutline.Pt>()
@@ -193,9 +179,156 @@ public class GeometryEdgeTest {
         spine += line(15f, 8f, 17f, 6f, 0.2f).drop(1)
         // Sharp bend-back (~120 deg direction change)
         spine += line(17f, 6f, 15.2f, 3.6f, 0.2f).drop(1)
+        // The inner rail uses the bounded round join; the fold it leaves
+        // inside the turn is covered by nonzero winding, and every emitted
+        // point stays within 1.6x the half width of the spine.
         val ops = buildOps(spine, byteConst)
         val samples = sampleOps(ops, quadSteps = 8, arcStepsPer90Deg = 6)
-        assertNoProperSelfIntersection(samples)
+        for (p in samples) {
+            assertTrue(
+                "point (${p.x}, ${p.y}) is beyond the fold bound of the spine",
+                distToPolyline(p, spine) <= 1.6f * halfConst + 1e-3f
+            )
+        }
+    }
+
+    /** Distance from [p] to the nearest spine SEGMENT (not vertex). */
+    private fun distToPolyline(p: StrokeOutline.Pt, spine: List<StrokeOutline.Pt>): Float {
+        var best = Float.MAX_VALUE
+        for (i in 0 until spine.size - 1) {
+            best = min(best, distPointSegment(p, spine[i], spine[i + 1]))
+        }
+        return best
+    }
+
+    private fun distPointSegment(p: StrokeOutline.Pt, a: StrokeOutline.Pt, b: StrokeOutline.Pt): Float {
+        val abx = b.x - a.x
+        val aby = b.y - a.y
+        val len2 = abx * abx + aby * aby
+        if (len2 < 1e-12f) return hypot(p.x - a.x, p.y - a.y)
+        var t = ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2
+        t = t.coerceIn(0f, 1f)
+        return hypot(p.x - (a.x + t * abx), p.y - (a.y + t * aby))
+    }
+
+    /** Builds a two-leg spine with a direction change of [turnDeg] at the middle vertex. */
+    private fun hairpinSpine(turnDeg: Float, segLen: Float, step: Float = 0.25f): List<StrokeOutline.Pt> {
+        val rad = turnDeg * Math.PI / 180.0
+        val v = StrokeOutline.Pt(segLen, 0f)
+        val end = StrokeOutline.Pt(
+            v.x + segLen * cos(rad).toFloat(),
+            v.y + segLen * sin(rad).toFloat()
+        )
+        val spine = ArrayList<StrokeOutline.Pt>()
+        spine += line(0f, 0f, v.x, v.y, step)
+        spine += line(v.x, v.y, end.x, end.y, step).drop(1)
+        return spine
+    }
+
+    @Test
+    public fun nearReversalTurnsKeepFlattenedOutlineWithinHalfWidth() {
+        // Device-confirmed bug: near-180-degree reversals produced long needles
+        // between the legs. The bounded join must keep every flattened outline
+        // point within 1.6x the half width of the spine polyline.
+        val byte = SpeedWidth.BASE_BYTE
+        val h = SpeedWidth.byteToHalfWidthPt(byte)
+        for (turnDeg in listOf(90f, 120f, 150f, 170f, 178f, 179f, 179.5f, 179.9f)) {
+            for (segLen in listOf(0.3f, 5f, 30f, 120f)) {
+                val spine = hairpinSpine(turnDeg, segLen)
+                val ops = buildOps(spine, byte)
+                val samples = sampleOps(ops, quadSteps = 8, arcStepsPer90Deg = 6)
+                assertTrue("expected samples", samples.isNotEmpty())
+                for (p in samples) {
+                    val d = distToPolyline(p, spine)
+                    assertTrue(
+                        "turn=$turnDeg segLen=$segLen point (${p.x}, ${p.y}) is $d pt from the spine polyline",
+                        d <= 1.6f * h + 1e-3f
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    public fun joinPointsNeverExceedElevenHalfWidthsFromSpineVertex() {
+        // Safety net, unit-tested: the OpLineTo immediately before every join
+        // arc is the join anchor and must lie within 1.5x the arc radius of the
+        // arc center (the spine vertex).
+        val byte = SpeedWidth.BASE_BYTE
+        for (turnDeg in listOf(90f, 120f, 150f, 170f, 178f, 179f, 179.5f, 179.9f)) {
+            val spine = hairpinSpine(turnDeg, 30f)
+            val ops = buildOps(spine, byte)
+            for (i in 1 until ops.size) {
+                val arc = ops[i] as? OpArc ?: continue
+                val line = ops[i - 1] as? OpLineTo ?: continue
+                val d = hypot(line.x - arc.centerX, line.y - arc.centerY)
+                assertTrue(
+                    "turn=$turnDeg join anchor (${line.x}, ${line.y}) is $d pt from its spine vertex",
+                    d <= OutlineOps.JOIN_CLAMP_FACTOR * arc.radius + 1e-3f
+                )
+            }
+        }
+        // And the clamp itself never lets a point escape 1.5x the radius.
+        val v = StrokeOutline.Pt(3f, 4f)
+        val far = OutlineOps.clampJoinPoint(v, StrokeOutline.Pt(100f, 100f), 0.5f)
+        assertEquals(OutlineOps.JOIN_CLAMP_FACTOR * 0.5f, hypot(far.x - v.x, far.y - v.y), 1e-4f)
+        val inside = StrokeOutline.Pt(3.2f, 4.1f)
+        val kept = OutlineOps.clampJoinPoint(v, inside, 0.5f)
+        assertEquals(inside.x, kept.x, 0f)
+        assertEquals(inside.y, kept.y, 0f)
+    }
+
+    @Test
+    public fun hairpinScribbleStaysWithinSpineBoundsPlusWidth() {
+        // 30 reversals of ~179 degrees, legs 100 pt long.
+        val byte = SpeedWidth.BASE_BYTE
+        val h = SpeedWidth.byteToHalfWidthPt(byte)
+        val turn = (179.0 * Math.PI / 180.0).toFloat()
+        val spine = ArrayList<StrokeOutline.Pt>()
+        var cur = StrokeOutline.Pt(0f, 0f)
+        var dir = 0f
+        spine += cur
+        repeat(30) {
+            val end = StrokeOutline.Pt(cur.x + 100f * cos(dir), cur.y + 100f * sin(dir))
+            spine += line(cur.x, cur.y, end.x, end.y, 0.5f).drop(1)
+            cur = end
+            dir += turn
+        }
+        val minX = spine.minOf { it.x }
+        val maxX = spine.maxOf { it.x }
+        val minY = spine.minOf { it.y }
+        val maxY = spine.maxOf { it.y }
+        val ops = buildOps(spine, byte)
+        val samples = sampleOps(ops, quadSteps = 8, arcStepsPer90Deg = 6)
+        assertTrue("expected samples", samples.isNotEmpty())
+        for (p in samples) {
+            assertTrue("point (${p.x}, ${p.y}) escapes spine bounds + 2*h", p.x >= minX - 2f * h && p.x <= maxX + 2f * h)
+            assertTrue("point (${p.x}, ${p.y}) escapes spine bounds + 2*h", p.y >= minY - 2f * h && p.y <= maxY + 2f * h)
+        }
+    }
+
+    @Test
+    public fun hairpinOutlineAreaIsNotTheTriangleBetweenTheLegs() {
+        // A single hairpin: the filled outline area must stay on the order of
+        // (total spine length * max stroke width) * 1.3, not the big triangle
+        // between the legs that the old wedge bug filled.
+        val byte = SpeedWidth.BASE_BYTE
+        val h = SpeedWidth.byteToHalfWidthPt(byte)
+        val maxWidth = 2f * h
+        val segLen = 100f
+        val spine = hairpinSpine(179f, segLen, 0.5f)
+        val ops = buildOps(spine, byte)
+        val samples = sampleOps(ops, quadSteps = 8, arcStepsPer90Deg = 6)
+        var area = 0.0
+        for (i in samples.indices) {
+            val p = samples[i]
+            val q = samples[(i + 1) % samples.size]
+            area += (p.x.toDouble() * q.y - q.x.toDouble() * p.y)
+        }
+        area = abs(area) / 2.0
+        val spineLength = 2.0 * segLen
+        val limit = spineLength * maxWidth * 1.3
+        assertTrue("outline area $area exceeds $limit", area <= limit)
     }
 
     @Test

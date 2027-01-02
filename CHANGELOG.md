@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.15.1 (2027-01-02) — fix: bounded inner join for near-reversal turns (black needles)
+
+### Fixed
+- **Hairpin / near-180° turns no longer produce black needles or wedges.**
+  Fast strokes that reverse direction left solid black fills (up to ~250 px
+  long, ~40 px wide) between the two legs of the turn. Root cause: the inner
+  rail join anchor was computed as `s = (…)/sin(turn)`, so the recession
+  `r*tan(turn/2)` grew without bound as a turn approached 180° (5.7 pt at
+  170°, 29 pt at 178°, 57 pt at 179°, 115 pt at 179.5° for a 0.5 pt half
+  width); the anchor landed far back along the incoming leg, the truncation
+  loop popped every op beyond it, and `lineTo(P)` closed a chord across the
+  V — the wedge. The inner-side join at any turn above the tight-turn
+  threshold is now a bounded join: a straight line to `spine + r·nIn`, then a
+  single round arc (radius = half width, centered on the spine vertex) around
+  to `spine + r·nOut`. Every emitted join point stays within the half width
+  of the spine vertex at any turn angle, so no join can extend beyond the
+  stroke body. The nonzero-winding fill (Path default) covers the small fold
+  a bend-back leaves inside the stroke body; the outer side is unchanged
+  (midpoint-quadratic). The cusp-anchor truncation and swallow/skip logic
+  are gone. A unit-tested safety-net clamp guarantees no emitted join point
+  ever lies farther than 1.5× the half width from its spine vertex
+  (`OutlineOps.clampJoinPoint`, never throws).
+- The zero-self-intersection assertions in `GeometryEdgeTest` were replaced
+  by distance-to-spine bounds (every flattened outline point within 1.6× the
+  half width of the spine polyline): the bounded join intentionally fills
+  bend-backs by nonzero winding, so strict non-self-intersection no longer
+  holds at > 90° turns. The straight-line, circle and join safety-net tests
+  still pass.
+
 ## 1.15.0 (2027-01-02) — AGSL ink grain + paper grain, gated by an on-device self-test
 
 ### Changed (ink overhaul)
