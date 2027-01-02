@@ -29,15 +29,27 @@ import androidx.input.motionprediction.MotionEventPredictor
  */
 class PredictionController(
     private val engine: PredictionEngine,
-    private val surface: LiveStrokeSurface
+    private val surface: LiveStrokeSurface,
+    /** Injectable kill switch; defaults to the release-time constant [ENABLE_PREDICTION]. */
+    private val enabled: Boolean = ENABLE_PREDICTION
 ) {
     private var active = false
     /** The active rendering surface predictions are drawn to. Rebindable after surface replacement. */
     private var drawSurface: LiveStrokeSurface = surface
 
     companion object {
-        /** Kill switch for prediction. When false, prediction is entirely off. */
-        const val ENABLE_PREDICTION: Boolean = true
+        /**
+         * Kill switch for prediction. When false, prediction is entirely off:
+         * no predictor work, and the predicted tail is never drawn.
+         *
+         * OFF for 1.14.1 (measured report on Xiaomi Civi 3, Android 15): the
+         * predicted tail is drawn ahead of the finger from the last captured point plus
+         * predictor output; on curves and direction changes it swings wide of the
+         * true trajectory and reads as a second, temporary (vanishes on lift) ghost
+         * line alongside the stroke. The predictor is kept behind this constant so
+         * prediction can be re-enabled after on-device validation.
+         */
+        const val ENABLE_PREDICTION: Boolean = false
     }
 
     /** Starts prediction for a new stroke (fresh predictor state). */
@@ -53,13 +65,13 @@ class PredictionController(
      * complete gesture lifecycle.
      */
     fun recordPoint(eventTimeMs: Long, x: Float, y: Float, action: Int = MotionEvent.ACTION_MOVE) {
-        if (!ENABLE_PREDICTION || !active) return
+        if (!enabled || !active) return
         engine.record(eventTimeMs, x, y, action)
     }
 
     /** Call once per frame: predict the tail and hand it to the active rendering surface. */
     fun predictOncePerFrame() {
-        if (!ENABLE_PREDICTION || !active) return
+        if (!enabled || !active) return
         // Prediction drawing is front-buffer only: LegacyLiveSurface.setPredicted is a
         // no-op, so skip the (potentially native-backed) predictor work entirely after
         // a fallback to legacy. Avoids wasted predictor cycles every frame.

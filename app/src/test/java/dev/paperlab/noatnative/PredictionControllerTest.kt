@@ -63,7 +63,7 @@ public class PredictionControllerTest {
         engine.returnTail.add(LivePoint(100f, 200f, SpeedWidth.BASE_BYTE))
         engine.returnTail.add(LivePoint(110f, 210f, SpeedWidth.BASE_BYTE))
         val surface = FakeSurface()
-        val controller = PredictionController(engine, surface)
+        val controller = PredictionController(engine, surface, true)
         controller.beginStroke()
         controller.predictOncePerFrame()
         controller.endStroke()
@@ -96,18 +96,21 @@ public class PredictionControllerTest {
     }
 
     @Test
-    public fun enabledFlagIsTrue() {
+    public fun enabledFlagIsFalseForRelease() {
+        // 1.14.1 (measured report on Xiaomi Civi 3, Android 15): the predicted
+        // tail rendered as a temporary ghost line alongside the stroke. The kill
+        // switch is off until prediction is re-validated on device.
         val engine = FakeEngine()
         val surface = FakeSurface()
         val controller = PredictionController(engine, surface)
-        assertTrue(PredictionController.ENABLE_PREDICTION)
+        assertFalse(PredictionController.ENABLE_PREDICTION)
     }
 
     @Test
     public fun surfaceLifecycleCallsAreForwarded() {
         val engine = FakeEngine()
         val surface = FakeSurface()
-        val controller = PredictionController(engine, surface)
+        val controller = PredictionController(engine, surface, true)
         controller.beginStroke()
         assertTrue(engine.released) // fresh predictor state per stroke
         controller.recordPoint(1000, 10f, 20f, android.view.MotionEvent.ACTION_DOWN)
@@ -124,7 +127,7 @@ public class PredictionControllerTest {
     public fun recordPointRecordsCompleteLifecycle() {
         val engine = FakeEngine()
         val surface = FakeSurface()
-        val controller = PredictionController(engine, surface)
+        val controller = PredictionController(engine, surface, true)
         controller.beginStroke()
         controller.recordPoint(1000, 10f, 20f, android.view.MotionEvent.ACTION_DOWN)
         controller.recordPoint(1010, 11f, 21f, android.view.MotionEvent.ACTION_MOVE)
@@ -144,7 +147,7 @@ public class PredictionControllerTest {
         val engine = FakeEngine()
         engine.returnTail.add(LivePoint(100f, 200f, SpeedWidth.BASE_BYTE))
         val surface = FakeSurface()
-        val controller = PredictionController(engine, surface)
+        val controller = PredictionController(engine, surface, true)
         controller.beginStroke()
         controller.bindSurface(surface) // simulate LiveStrokeController.beginStroke
         controller.predictOncePerFrame()
@@ -154,5 +157,35 @@ public class PredictionControllerTest {
         assertEquals(100f, surface.lastPredicted!![0].x, 0.001f)
         assertEquals(200f, surface.lastPredicted!![0].y, 0.001f)
         controller.endStroke()
+    }
+
+    @Test
+    public fun disabledPredictorRecordsNothingAndPredictsNothing() {
+        // Release state for 1.14.1 (Xiaomi Civi 3 measured report): the kill
+        // switch off means the predictor is never driven and no tail is drawn.
+        val engine = FakeEngine()
+        val surface = FakeSurface()
+        val controller = PredictionController(engine, surface, false)
+        controller.beginStroke()
+        controller.recordPoint(1000, 10f, 20f, android.view.MotionEvent.ACTION_DOWN)
+        controller.predictOncePerFrame()
+        controller.endStroke()
+        assertEquals(0, engine.recordedPoints.size)
+        assertEquals(0, engine.predictCalls)
+        assertNull(surface.lastPredicted)
+    }
+
+    @Test
+    public fun releaseDefaultIsDisabled() {
+        val engine = FakeEngine()
+        val surface = FakeSurface()
+        val controller = PredictionController(engine, surface)
+        controller.beginStroke()
+        controller.recordPoint(1000, 10f, 20f, android.view.MotionEvent.ACTION_DOWN)
+        controller.predictOncePerFrame()
+        controller.endStroke()
+        assertEquals(0, engine.recordedPoints.size)
+        assertEquals(0, engine.predictCalls)
+        assertNull(surface.lastPredicted)
     }
 }

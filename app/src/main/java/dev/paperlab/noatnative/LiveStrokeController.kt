@@ -86,6 +86,11 @@ class LiveStrokeController(
     fun beginStroke(pointX: Float, pointY: Float, widthByte: Int) {
         val s = surface
         s.begin(pointX, pointY, widthByte)
+        // The front-buffered surface draws the live ink itself; the legacy
+        // liveView must not draw a second copy on top of it. Hide liveView
+        // while the front buffer renders, restore it on commit/cancel/release
+        // and on fallback to the legacy surface.
+        liveView.visibility = if (s is FrontBufferedLiveSurface) View.GONE else View.VISIBLE
         prediction.bindSurface(s) // predictions draw to the actual active surface
         prediction.beginStroke()
         active = true
@@ -110,6 +115,7 @@ class LiveStrokeController(
         prediction.endStroke()
         active = false
         liveKeptPointCount = 0
+        liveView.visibility = View.VISIBLE
         stopFrameLoop()
     }
 
@@ -119,6 +125,7 @@ class LiveStrokeController(
         prediction.endStroke()
         active = false
         liveKeptPointCount = 0
+        liveView.visibility = View.VISIBLE
         stopFrameLoop()
     }
 
@@ -128,6 +135,7 @@ class LiveStrokeController(
         prediction.endStroke()
         _surface?.release()
         _surface = null
+        liveView.visibility = View.VISIBLE
     }
 
     /**
@@ -156,6 +164,8 @@ class LiveStrokeController(
         frontBufferFailed = true
         _surface = null // force recreation via [surface] getter
         val newSurface = createSurface(sdkInt, true, context)
+        liveView.visibility = View.VISIBLE
+        liveView.invalidate()
         _surface = newSurface
         // The legacy surface won't fail again: detach the failure callback before
         // replaying, so replayTo's render calls cannot re-enter switchToLegacy.

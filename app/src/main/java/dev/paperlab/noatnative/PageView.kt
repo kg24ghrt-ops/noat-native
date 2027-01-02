@@ -180,15 +180,22 @@ class PageView @JvmOverloads constructor(
         // (category switch, grid toggle) or when it first appears.
         mathPaletteController.palette.onHeightChanged = { pageInsets.setPaletteBottomAndReposition() }
         refreshPalette()
-        // The live stroke is drawn by liveView (dirty rect invalidates
-        // liveView, not canvas); canvas draws finished strokes only.
+        // The live stroke is drawn either by liveView (legacy lane) or by the
+        // front-buffered surface (API 29+). The front buffer draws the ink itself;
+        // liveView must not redraw a second copy on top of it. When the front
+        // buffer is the live renderer it hides liveView (see LiveStrokeController);
+        // we then skip liveView work but still drain the dirty-bounds bookkeeping.
         canvas.onLivePathChanged = {
-            liveView.setLivePath(renderer.inProgressPath)
-            val dirty = renderer.takeDirtyBounds()
-            if (dirty.isEmpty) {
-                liveView.invalidate()
+            if (liveView.visibility == View.VISIBLE) {
+                liveView.setLivePath(renderer.inProgressPath)
+                val dirty = renderer.takeDirtyBounds()
+                if (dirty.isEmpty) {
+                    liveView.invalidate()
+                } else {
+                    liveView.invalidatePageRect(dirty.left, dirty.top, dirty.right, dirty.bottom)
+                }
             } else {
-                liveView.invalidatePageRect(dirty.left, dirty.top, dirty.right, dirty.bottom)
+                renderer.takeDirtyBounds() // keep dirty-bounds bookkeeping consistent
             }
         }
 
