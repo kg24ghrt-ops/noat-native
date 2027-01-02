@@ -25,8 +25,8 @@ object InkShaders {
     /** Constant paper-grain seed. */
     private const val PAPER_SEED: Float = 7331f
 
-    /** Ink grain strength: subtle, barely visible at default zoom. */
-    private const val INK_STRENGTH: Float = 0.15f
+    /** Ink grain strength: subtle, barely visible at default zoom. Mean alpha stays >= ~0.93. */
+    private const val INK_STRENGTH: Float = 0.12f
 
     /** Paper grain strength: very low contrast. */
     private const val PAPER_STRENGTH: Float = ShaderSources.PAPER_STRENGTH_DEFAULT

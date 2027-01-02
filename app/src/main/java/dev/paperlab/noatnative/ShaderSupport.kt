@@ -18,6 +18,15 @@ object ShaderSupport {
     var enabled: Boolean = false
 
     /**
+     * Optional hook invoked once on the main thread when the probe turns
+     * shaders on (true). The page view registers it to post ONE invalidate,
+     * so grain appears without waiting for the next redraw. May be null
+     * (e.g. in unit tests); invoked at most once per probe success.
+     */
+    @Volatile
+    var onEnabledChanged: ((Boolean) -> Unit)? = null
+
+    /**
      * Called by any draw-time shader failure: disables shaders for the rest of
      * the process. Idempotent and cheap; never throws.
      */
