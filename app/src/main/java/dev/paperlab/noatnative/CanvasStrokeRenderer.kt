@@ -43,6 +43,8 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
     private val liveWidths = ArrayList<Int>()
     /** Kept points (subset used at commit) maintained by the shared filter, used to build the live outline. */
     private val keptFilter = KeptPointFilter()
+    /** Causal, speed-adaptive smoother applied BEFORE [keptFilter] when enabled. */
+    private val pointSmoother = PointSmoother()
     private val widthTracker = WidthTracker()
     private val color = 0xFF000000.toInt()
     private val width = PEN_WIDTH_PT
@@ -57,6 +59,9 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
 
     /** Last live point; seeds the dirty rect after [takeDirtyBounds]. */
     private var lastLivePoint: PointF? = null
+
+    /** Reused scratch for the last smoothed point (no per-event allocation). */
+    private val lastLivePointScratch = PointF()
 
     /** Draws committed finished strokes (grain or plain fallback); one per process. */
     private val finishedStrokeDrawer = FinishedStrokeDrawer()
@@ -74,14 +79,20 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         liveWidths.clear()
         keptFilter.reset()
         widthTracker.reset()
+        pointSmoother.reset()
         dirtyBounds.setEmpty()
         lastLivePoint = point
         val firstByte = widthTracker.add(point.x, point.y, eventTime)
+        val firstKept = if (PointSmoothing.ENABLE_POINT_SMOOTHING) {
+            pointSmoother.add(point.x, point.y, eventTime)
+        } else {
+            StrokeOutline.Pt(point.x, point.y)
+        }
         livePoints.add(point)
         liveWidths.add(firstByte)
-        keptFilter.add(LivePoint(point.x, point.y, firstByte))
+        keptFilter.add(LivePoint(firstKept.x, firstKept.y, firstByte))
         rebuildLiveOutlineFromKept()
-        expandDirty(point.x, point.y)
+        expandDirty(firstKept.x, firstKept.y)
         // NOTE: do NOT clear redo here. add() on commit clears redo, so a
         // cancelled touch no longer wipes the redo stack.
     }
@@ -90,13 +101,21 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         val byte = widthTracker.add(point.x, point.y, eventTimeMs)
         livePoints.add(point)
         liveWidths.add(byte)
-        lastLivePoint = point
-        expandDirty(point.x, point.y)
+        // Smoothing runs BEFORE simplification and before anything that reads
+        // the kept stream, so the live and committed geometry are identical.
+        val kept = if (PointSmoothing.ENABLE_POINT_SMOOTHING) {
+            pointSmoother.add(point.x, point.y, eventTimeMs)
+        } else {
+            StrokeOutline.Pt(point.x, point.y)
+        }
+        lastLivePointScratch.set(kept.x, kept.y)
+        lastLivePoint = lastLivePointScratch
+        expandDirty(kept.x, kept.y)
         // Incremental simplification via the shared filter: keep the point if
         // it is far enough from the last kept point. This keeps the live
         // outline aligned with the kept points used at commit, so the stroke
         // does not change shape on lift.
-        if (keptFilter.add(LivePoint(point.x, point.y, byte))) {
+        if (keptFilter.add(LivePoint(kept.x, kept.y, byte))) {
             // Rebuild the live outline from the kept points only (not raw points).
             // This is O(k) per kept-point addition where k is kept count — not
             // O(n) per raw point — and uses the same [StrokeBuilder.buildOutlinePath]
@@ -133,6 +152,7 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         liveWidths.clear()
         keptFilter.reset()
         widthTracker.reset()
+        pointSmoother.reset()
         lastLivePoint = null
         dirtyBounds.setEmpty()
     }
@@ -151,6 +171,7 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         inputDelayMs = 0L
         pointCountRawTotal = 0
         pointCountKeptTotal = 0
+        pointSmoother.reset()
     }
 
     /**
@@ -163,6 +184,7 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         liveWidths.clear()
         keptFilter.reset()
         widthTracker.reset()
+        pointSmoother.reset()
         lastLivePoint = null
         dirtyBounds.setEmpty()
     }

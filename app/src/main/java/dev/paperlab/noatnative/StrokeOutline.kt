@@ -105,7 +105,8 @@ object StrokeOutline {
             left, right,
             Pt(pts[0].x, pts[0].y), halfWidths[0],
             Pt(pts[n - 1].x, pts[n - 1].y), halfWidths[n - 1],
-            bounds
+            bounds,
+            halfWidths.toList()
         )
     }
 

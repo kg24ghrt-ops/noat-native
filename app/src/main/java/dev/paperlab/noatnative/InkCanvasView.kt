@@ -96,6 +96,18 @@ class InkCanvasView @JvmOverloads constructor(
     /** Callback for live-path updates; set by PageView after both views exist. */
     internal var onLivePathChanged: () -> Unit = {}
 
+    /** Registers the one-shot invalidate hook fired when the AGSL probe enables shaders. */
+    private val probeHook: (Boolean) -> Unit = { enabled ->
+        if (enabled) postInvalidateOnAnimation()
+    }
+
+    init {
+        // The probe runs on a background thread; when it turns shaders on it
+        // posts this hook to the main thread (ShaderProbe.postEnabledChanged),
+        // which requests exactly one redraw so grain shows without a redraw.
+        ShaderSupport.onEnabledChanged = probeHook
+    }
+
     fun bind(renderer: StrokeRenderer) {
         this.renderer = renderer
     }

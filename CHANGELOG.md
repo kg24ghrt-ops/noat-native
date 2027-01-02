@@ -2,6 +2,40 @@
 
 ## 1.15.0 (2027-01-02) — AGSL ink grain + paper grain, gated by an on-device self-test
 
+### Changed (ink overhaul)
+- **Edge geometry rebuilt** (`OutlineOps`): each side of a stroke is now a
+  smooth midpoint-quadratic curve THROUGH the offset edge points — the kept
+  spine points are never used as control points, so the serrated "teeth"
+  at high zoom are gone. Where the inner edge of a tight turn (over ~60°, or
+  where the offset rail would fold over itself) self-intersects, the inner
+  rail is clipped at the equidistant point of the two offset lines (a cusp,
+  the exact union boundary of the capsule segments) — no folds, spikes or
+  self-intersections, including bend-backs. Round caps now bulge outward
+  (they used to dip into the stroke body and flatten the terminations).
+  Committed strokes, the live legacy path and the front-buffer batches all
+  share this builder, so live and committed geometry stay identical (no
+  shape change at lift). Saved pages re-render with the new edge — no file
+  format change.
+- **Causal point smoothing** (`PointSmoother`, One Euro style, speed-adaptive
+  cutoff) applied in `CanvasStrokeRenderer.addPoint` BEFORE `KeptPointFilter`,
+  behind `ENABLE_POINT_SMOOTHING = true`: touch jitter no longer survives
+  into the kept stream (≥ 50 % jitter reduction, tip lag < 0.3 pt at
+  200 pt/s, first point and ACTION_UP point unchanged to < 0.3 pt).
+- **AGSL noise rewritten**: float-only value noise (`floor`/`fract` lattice,
+  smoothstep interpolation of four hashed corners, Hoskins-style float hash),
+  never `half`; `43758` gone. Ink: two octaves (fine at `xy*3.0`, mottle at
+  `xy*0.35`), `alpha = u_color.a * (1 - u_strength * n)`, black RGB, mean
+  alpha ≥ 0.93 at strength 0.12. Paper: single octave, `±0.04` luminance
+  modulation.
+- **Probe hardening**: after the strength-0 check the probe renders a second
+  16x16 at strength 1.0 and requires ≥ 2 distinct alpha bytes, otherwise
+  `unsupported` with reason `no grain` (still exactly one log line). The crash
+  guard is keyed (`agsl_probe_running_key`): a flag whose key differs from the
+  current `FINGERPRINT`+`versionCode` is stale and cleared; probing proceeds.
+  `reason="timeout"` is never cached (process-local only). When the probe
+  turns shaders on, the page view receives ONE main-thread invalidate (no
+  per-frame work).
+
 ### Added
 - **AGSL ink grain + paper grain (hardware canvas only).** Committed strokes
   and the paper fill render with a subtle runtime shader grain on devices

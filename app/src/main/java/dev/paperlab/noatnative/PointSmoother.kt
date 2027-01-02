@@ -24,18 +24,63 @@ object PointSmoothing {
  * captured point in event order.
  */
 class PointSmoother(
-    private val minCutoffHz: Float = 1.5f,
-    private val beta: Float = 0.02f,
+    private val minCutoffHz: Float = 0.5f,
+    private val beta: Float = 0.6f,
     private val derivativeCutoffHz: Float = 1.0f
 ) {
+    private var initialized = false
+    private var xPrev = 0f
+    private var yPrev = 0f
+    private var tPrevMs = 0L
+    private var dxHat = 0f
+    private var dyHat = 0f
+    private var xFilt = 0f
+    private var yFilt = 0f
+
     /** Reset for a new stroke. */
     fun reset() {
-        // Implemented in the F3 geometry lane.
+        initialized = false
+        dxHat = 0f
+        dyHat = 0f
     }
 
     /**
      * Feeds one captured point (page units, [eventTimeMs] milliseconds) and
-     * returns the smoothed point. Passthrough in the contract stub.
+     * returns the smoothed point. The first point of a stroke passes through
+     * unchanged; thereafter the output is a causal, speed-adaptive low-pass
+     * (One Euro style): cutoff rises with the filtered derivative magnitude,
+     * so slow strokes are smoothed hard and fast strokes almost nothing.
      */
-    fun add(x: Float, y: Float, eventTimeMs: Long): StrokeOutline.Pt = StrokeOutline.Pt(x, y)
+    fun add(x: Float, y: Float, eventTimeMs: Long): StrokeOutline.Pt {
+        if (!initialized) {
+            initialized = true
+            xPrev = x
+            yPrev = y
+            tPrevMs = eventTimeMs
+            xFilt = x
+            yFilt = y
+            return StrokeOutline.Pt(x, y)
+        }
+        val dt = ((eventTimeMs - tPrevMs).coerceAtLeast(1L)) / 1000f
+        val dx = (x - xPrev) / dt
+        val dy = (y - yPrev) / dt
+        val aD = alpha(derivativeCutoffHz, dt)
+        dxHat += aD * (dx - dxHat)
+        dyHat += aD * (dy - dyHat)
+        val speed = kotlin.math.hypot(dxHat, dyHat)
+        val cutoff = minCutoffHz + beta * speed
+        val a = alpha(cutoff, dt)
+        xFilt += a * (x - xFilt)
+        yFilt += a * (y - yFilt)
+        xPrev = x
+        yPrev = y
+        tPrevMs = eventTimeMs
+        return StrokeOutline.Pt(xFilt, yFilt)
+    }
+
+    /** Smoothing factor for dt seconds at [cutoffHz] (first-order low-pass). */
+    private fun alpha(cutoffHz: Float, dt: Float): Float {
+        val tau = 1f / (2f * Math.PI.toFloat() * cutoffHz)
+        return 1f / (1f + tau / dt)
+    }
 }

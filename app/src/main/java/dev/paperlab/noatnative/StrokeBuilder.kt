@@ -3,12 +3,9 @@ package dev.paperlab.noatnative
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
-import kotlin.math.atan2
 import kotlin.math.ceil
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -28,10 +25,12 @@ object StrokeBuilder {
 
     /**
      * Builds one retained outline [Path] (FILL) for [chunkPts] with per-point
-     * [widthBytes] (parallel to [chunkPts]). The path is a single closed
-     * loop: round start cap, left side, round end cap, right side, with the
-     * sides joined through quadratic Beziers whose control point is the kept
-     * point. A single point becomes a filled round dot.
+     * [widthBytes] (parallel to [chunkPts]). The path is a single closed loop
+     * produced by [OutlineOps]: round start cap, left/right sides as smooth
+     * midpoint-quadratic curves through the offset edge points (round joins
+     * on the inner edge of tight turns), round end cap. Kept-point control
+     * points are never used, so the edge does not bend back toward the spine.
+     * A single point becomes a filled round dot.
      */
     fun buildOutlinePath(chunkPts: List<PointF>, widthBytes: List<Int>): Path {
         val n = chunkPts.size
@@ -50,69 +49,22 @@ object StrokeBuilder {
             return path
         }
 
-        val left = outline.left.map { PointF(it.x, it.y) }
-        val right = outline.right.map { PointF(it.x, it.y) }
-        // Kept point = midpoint of its left and right offset points.
-        val kept = (0 until n).map {
-            PointF((left[it].x + right[it].x) / 2f, (left[it].y + right[it].y) / 2f)
+        for (op in OutlineOps.build(outline)) {
+            when (op) {
+                is OpMoveTo -> path.moveTo(op.x, op.y)
+                is OpLineTo -> path.lineTo(op.x, op.y)
+                is OpQuadTo -> path.quadTo(op.cx, op.cy, op.x, op.y)
+                is OpArc -> {
+                    val oval = RectF(
+                        op.centerX - op.radius, op.centerY - op.radius,
+                        op.centerX + op.radius, op.centerY + op.radius
+                    )
+                    path.arcTo(oval, op.startAngleDeg, op.sweepAngleDeg)
+                }
+                is OpClose -> path.close()
+            }
         }
-
-        // Start cap: round arc centered at kept[0], from left[0] to right[0],
-        // bulging away from the stroke direction (toward kept[1]).
-        addRoundCap(path, kept[0], outline.startRadius, left[0], right[0],
-            kept[1].x - kept[0].x, kept[1].y - kept[0].y)
-
-        // Right side: right[0] -> ... -> right[n-1], quadratic joins with
-        // control point = kept point at the destination.
-        path.lineTo(right[0].x, right[0].y)
-        for (i in 1 until n) {
-            path.quadTo(kept[i].x, kept[i].y, right[i].x, right[i].y)
-        }
-
-        // End cap: round arc centered at kept[n-1], from right[n-1] to
-        // left[n-1], bulging away from the stroke direction (toward kept[n-2]).
-        addRoundCap(path, kept[n - 1], outline.endRadius, right[n - 1], left[n - 1],
-            kept[n - 2].x - kept[n - 1].x, kept[n - 2].y - kept[n - 1].y)
-
-        // Left side: left[n-1] -> ... -> left[0], quadratic joins with
-        // control point = kept point at the destination.
-        path.lineTo(left[n - 1].x, left[n - 1].y)
-        for (i in (n - 2) downTo 0) {
-            path.quadTo(kept[i].x, kept[i].y, left[i].x, left[i].y)
-        }
-
-        path.close()
         return path
-    }
-
-    /**
-     * Adds a round cap arc from [from] to [to] (both on the circle centered at
-     * [center] with [radius]) that bulges away from [awayDx]/[awayDy] (the
-     * direction opposite the stroke at that end).
-     */
-    private fun addRoundCap(
-        path: Path,
-        center: PointF,
-        radius: Float,
-        from: PointF,
-        to: PointF,
-        awayDx: Float,
-        awayDy: Float
-    ) {
-        val awayLen = sqrt(awayDx * awayDx + awayDy * awayDy)
-        val ux = if (awayLen < 1e-6f) 0f else awayDx / awayLen
-        val uy = if (awayLen < 1e-6f) 0f else awayDy / awayLen
-
-        val a1 = atan2(from.y - center.y, from.x - center.x)
-        // Candidate sweep midpoints: a1 + pi/2 (sweep +pi) or a1 - pi/2 (sweep -pi).
-        val midPlus = a1 + Math.PI / 2
-        val midMinus = a1 - Math.PI / 2
-        val dotPlus = cos(midPlus) * ux + sin(midPlus) * uy
-        val dotMinus = cos(midMinus) * ux + sin(midMinus) * uy
-        val sweep = if (dotPlus >= dotMinus) Math.PI else -Math.PI
-
-        val oval = RectF(center.x - radius, center.y - radius, center.x + radius, center.y + radius)
-        path.addArc(oval, (a1 * 180.0 / Math.PI).toFloat(), (sweep * 180.0 / Math.PI).toFloat())
     }
 
     /**
