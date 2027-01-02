@@ -36,7 +36,7 @@ import kotlin.math.min
  * works.
  */
 class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer {
-    private val store = StrokeStore()
+    internal val store = StrokeStore()
     private val livePath = Path()
     /** All captured (raw) points, used for simplification at commit. */
     private val livePoints = ArrayList<PointF>()
@@ -65,11 +65,11 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
     }
 
     /** Draws committed text and math items and lays out math items once the engine is ready. */
-    private val textDrawer = CanvasTextDrawer(mathEngine, textPaint())
+    internal val textDrawer = CanvasTextDrawer(mathEngine, textPaint())
 
     private var inputDelayMs = 0L
-    private var pointCountRawTotal = 0
-    private var pointCountKeptTotal = 0
+    internal var pointCountRawTotal = 0
+    internal var pointCountKeptTotal = 0
 
     override fun beginStroke(point: PointF, eventTime: Long) {
         livePath.reset()
@@ -266,41 +266,10 @@ class CanvasStrokeRenderer(private val mathEngine: MathEngine) : StrokeRenderer 
         get() = store.all
 
     /** Converts the page to [StrokeData] strokes and text items for saving. */
-    override fun snapshotPage(): PageSnapshot = PageSnapshot(
-        strokes = store.all.map { s ->
-            StrokeData(
-                color = s.color,
-                width = s.width,
-                points = s.points.zip(s.widthBytes) { pt, w ->
-                    StrokePoint(pt.x, pt.y, w)
-                }
-            )
-        },
-        texts = store.texts.toList()
-    )
+    override fun snapshotPage(): PageSnapshot = buildSnapshot()
 
     /** Rebuilds finished strokes and text items; layouts math once the engine is ready; marks the page saved. */
-    override fun loadPage(strokes: List<StrokeData>, texts: List<TextItem>) {
-        // .noat stores only the simplified points, so raw == kept for loaded strokes.
-        pointCountRawTotal = 0
-        pointCountKeptTotal = 0
-        val geometry = strokes.map { s ->
-            val pts = s.points.map { PointF(it.x, it.y) }
-            val widths = s.points.map { it.widthByte }
-            pointCountRawTotal += pts.size
-            pointCountKeptTotal += pts.size
-            StrokeBuilder.geometry(pts, widths, s.color, s.width, pts.size, pts.size)
-        }
-        val textItems = texts.map { t ->
-            val item = TextItem(t.text, t.x, t.lineIndex, t.kind)
-            if (t.kind == ItemKind.TEXT) {
-                item.layout = textDrawer.computeTextLayout(t.text, t.x, t.lineIndex)
-            }
-            item
-        }
-        store.replaceWith(geometry, textItems)
-        textDrawer.layoutMathItems(store.texts)
-    }
+    override fun loadPage(strokes: List<StrokeData>, texts: List<TextItem>) = loadSnapshot(strokes, texts)
 
     override val inProgressPath: Path        get() = livePath
     override val lastInputDelayMs: Long
