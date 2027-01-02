@@ -33,7 +33,7 @@ class SolverEquationTest {
     fun `inconsistent equation has no solution`() {
         val s = StepSolver.solve("x + 1 = x + 2")
         assertEquals(Kind.SOLVE_LINEAR, s.kind)
-        assertEquals("no solution", s.resultLatex)
+        assertEquals("\\text{no solution}", s.resultLatex)
         assertTrue(s.message.contains("impossible", ignoreCase = true) || s.message.isNotEmpty())
     }
 
@@ -41,7 +41,7 @@ class SolverEquationTest {
     fun `identity equation has infinitely many solutions`() {
         val s = StepSolver.solve("x + 1 = x + 1")
         assertEquals(Kind.SOLVE_LINEAR, s.kind)
-        assertEquals("infinitely many solutions", s.resultLatex)
+        assertEquals("\\text{infinitely many solutions}", s.resultLatex)
     }
 
     @Test

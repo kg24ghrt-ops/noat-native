@@ -51,116 +51,126 @@ object Solve {
             -1 -> {
                 steps += Step("The equation reduces to 0 = 0", "0 = 0")
                 steps += Step("Conclusion: every value works", "x \\in \\mathbb{R}")
-                return Solution(Kind.SOLVE_LINEAR, steps, "infinitely many solutions", "The equation is an identity: every value of $variable satisfies it.")
+                return Solution(Kind.SOLVE_LINEAR, steps, "\\text{infinitely many solutions}", "The equation is an identity: every value of $variable satisfies it.")
             }
             0 -> {
                 steps += Step("The variable cancels out and a non-zero constant remains", "${trimmed[0].toLatex()} = 0")
-                return Solution(Kind.SOLVE_LINEAR, steps, "no solution", "The equation is impossible (contradiction); there is no solution.")
+                return Solution(Kind.SOLVE_LINEAR, steps, "\\text{no solution}", "The equation is impossible (contradiction); there is no solution.")
             }
             1 -> {
-                val a = trimmed[1]; val c = trimmed[0]
-                steps += Step(
-                    "Identify the linear form a${variable} + b = 0 with a = ${a.toLatex()}, b = ${c.toLatex()}",
-                    "${a.toLatex()}${variable} + (${c.toLatex()}) = 0"
-                )
-                val negB = c.negate()
-                steps += Step(
-                    "Isolate ${variable}: subtract b from both sides",
-                    "${a.toLatex()}${variable} = ${negB.toLatex()}"
-                )
-                val x = negB / a
-                steps += Step(
-                    "Divide both sides by the coefficient of ${variable}",
-                    "${variable} = \\frac{${negB.toLatex()}}{${a.toLatex()}}${if (x.isInteger) " = ${x.toLatex()}" else ""}"
-                )
-                if (!x.isInteger) {
-                    steps += Step("Reduce the fraction to lowest terms", "${variable} = ${x.toLatex()}")
-                }
-                return Solution(Kind.SOLVE_LINEAR, steps, "${variable} = ${x.toLatex()}", "")
+                val (parts) = solveLinearExact(trimmed[1], trimmed[0], variable, steps)
+                return Solution(Kind.SOLVE_LINEAR, steps, parts.joinToString(", "), "")
             }
             2 -> {
-                val a = trimmed[2]; val b = trimmed[1]; val c = trimmed[0]
-                steps += Step(
-                    "Identify a = ${a.toLatex()}, b = ${b.toLatex()}, c = ${c.toLatex()} in a${variable}^{2} + b${variable} + c = 0",
-                    "a = ${a.toLatex()}, \\quad b = ${b.toLatex()}, \\quad c = ${c.toLatex()}"
-                )
-                val disc = b * b - Rational.of(4) * a * c
-                steps += Step(
-                    "Compute the discriminant \\Delta = b^2 - 4ac",
-                    "\\Delta = (${b.toLatex()})^{2} - 4 \\cdot ${a.toLatex()} \\cdot ${c.toLatex()} = ${disc.toLatex()}"
-                )
-                val twoA = a * Rational.of(2)
-                val negB = b.negate()
-                when {
-                    disc.signum < 0 -> {
-                        steps += Step(
-                            "\\Delta < 0, so there is one complex conjugate pair of roots",
-                            "${variable} = \\frac{-b \\pm i\\sqrt{-\\Delta}}{2a}"
-                        )
-                        val negDiscSqrt = Simplify.sqrtOrNull(disc.negate())
-                        val real = negB / twoA
-                        val realLatex = real.toLatex()
-                        val imagTerm = if (negDiscSqrt != null) {
-                            val ratio = negDiscSqrt / twoA
-                            "\\frac{${negDiscSqrt.toLatex()}}{${twoA.toLatex()}} i".let { if (ratio.isOne) "i" else if (ratio.isInteger) "${ratio.toLatex()} i" else it }
-                        } else {
-                            "\\frac{\\sqrt{${disc.negate().toLatex()}}}{${twoA.toLatex()}} i"
-                        }
-                        val result = if (real.isZero) "$variable = \\pm $imagTerm" else "$variable = $realLatex \\pm $imagTerm"
-                        steps += Step(
-                            "Substitute a, b, \\Delta into the quadratic formula",
-                            result
-                        )
-                        return Solution(Kind.SOLVE_QUADRATIC, steps, result, "")
-                    }
-                    disc.isZero -> {
-                        val x = negB / twoA
-                        steps += Step(
-                            "\\Delta = 0, so there is exactly one (repeated) real root",
-                            "${variable} = \\frac{-b}{2a} = \\frac{${negB.toLatex()}}{${twoA.toLatex()}}"
-                        )
-                        steps += Step("Evaluate the quotient", "${variable} = ${x.toLatex()}")
-                        return Solution(Kind.SOLVE_QUADRATIC, steps, "${variable} = ${x.toLatex()}", "")
-                    }
-                    else -> {
-                        val perfect = Simplify.sqrtOrNull(disc)
-                        steps += Step(
-                            "\\Delta > 0, so there are two distinct real roots",
-                            "${variable} = \\frac{-b \\pm \\sqrt{\\Delta}}{2a}"
-                        )
-                        if (perfect != null) {
-                            steps += Step(
-                                "\\sqrt{\\Delta} = \\sqrt{${disc.toLatex()}} = ${perfect.toLatex()}",
-                                "${variable} = \\frac{${negB.toLatex()} \\pm ${perfect.toLatex()}}{${twoA.toLatex()}}"
-                            )
-                            val x1 = (negB + perfect) / twoA
-                            val x2 = (negB - perfect) / twoA
-                            steps += Step(
-                                "Evaluate both roots",
-                                "${variable}_{1} = ${x1.toLatex()}, \\quad ${variable}_{2} = ${x2.toLatex()}"
-                            )
-                            return Solution(Kind.SOLVE_QUADRATIC, steps, "${variable} = ${x1.toLatex()}, \\; ${variable} = ${x2.toLatex()}", "")
-                        } else {
-                            steps += Step(
-                                "\\sqrt{\\Delta} = \\sqrt{${disc.toLatex()}}",
-                                "${variable} = \\frac{${negB.toLatex()} \\pm \\sqrt{${disc.toLatex()}}}{${twoA.toLatex()}}"
-                            )
-                            // try to simplify (-b ± √Δ)/(2a) as p/q ± (√Δ)/2a
-                            val realPart = negB / twoA
-                            val radLatex = radicalLatex(disc, twoA)
-                            val result = if (realPart.isZero) "$variable = \\pm $radLatex" else "$variable = ${realPart.toLatex()} \\pm $radLatex"
-                            steps += Step("Split the fraction", result)
-                            return Solution(Kind.SOLVE_QUADRATIC, steps, result, "")
-                        }
-                    }
-                }
+                val (parts) = solveQuadraticExact(trimmed[2], trimmed[1], trimmed[0], variable, steps)
+                return Solution(Kind.SOLVE_QUADRATIC, steps, parts.joinToString(", "), "")
             }
             else -> return solvePolynomialGeneral(trimmed, variable, steps)
         }
     }
 
+    /** Exact rational linear solve; [steps] gets the same worked steps as the direct path. */
+    private fun solveLinearExact(a: Rational, c: Rational, variable: String, steps: MutableList<Step>): Triple<List<String>, Int, Int> {
+        steps += Step(
+            "Identify the linear form a${variable} + b = 0 with a = ${a.toLatex()}, b = ${c.toLatex()}",
+            "${a.toLatex()}${variable} + (${c.toLatex()}) = 0"
+        )
+        val negB = c.negate()
+        steps += Step(
+            "Isolate ${variable}: subtract b from both sides",
+            "${a.toLatex()}${variable} = ${negB.toLatex()}"
+        )
+        val x = negB / a
+        steps += Step(
+            "Divide both sides by the coefficient of ${variable}",
+            "${variable} = \\frac{${negB.toLatex()}}{${a.toLatex()}}${if (x.isInteger) " = ${x.toLatex()}" else ""}"
+        )
+        if (!x.isInteger) {
+            steps += Step("Reduce the fraction to lowest terms", "${variable} = ${x.toLatex()}")
+        }
+        return Triple(listOf("$variable = ${x.toLatex()}"), 1, 0)
+    }
+
+    /** Exact rational quadratic solve; [steps] gets the same worked steps as the direct path. */
+    private fun solveQuadraticExact(a: Rational, b: Rational, c: Rational, variable: String, steps: MutableList<Step>): Triple<List<String>, Int, Int> {
+        steps += Step(
+            "Identify a = ${a.toLatex()}, b = ${b.toLatex()}, c = ${c.toLatex()} in a${variable}^{2} + b${variable} + c = 0",
+            "a = ${a.toLatex()}, \\quad b = ${b.toLatex()}, \\quad c = ${c.toLatex()}"
+        )
+        val disc = b * b - Rational.of(4) * a * c
+        steps += Step(
+            "Compute the discriminant \\Delta = b^2 - 4ac",
+            "\\Delta = (${b.toLatex()})^{2} - 4 \\cdot ${a.toLatex()} \\cdot ${c.toLatex()} = ${disc.toLatex()}"
+        )
+        val twoA = a * Rational.of(2)
+        val negB = b.negate()
+        return when {
+            disc.signum < 0 -> {
+                steps += Step(
+                    "\\Delta < 0, so there is one complex conjugate pair of roots",
+                    "${variable} = \\frac{-b \\pm i\\sqrt{-\\Delta}}{2a}"
+                )
+                val negDiscSqrt = Simplify.sqrtOrNull(disc.negate())
+                val real = negB / twoA
+                val realLatex = real.toLatex()
+                val imagTerm = if (negDiscSqrt != null) {
+                    val ratio = negDiscSqrt / twoA
+                    "\\frac{${negDiscSqrt.toLatex()}}{${twoA.toLatex()}} i".let { if (ratio.isOne) "i" else if (ratio.isInteger) "${ratio.toLatex()} i" else it }
+                } else {
+                    "${radicalLatex(disc.negate(), twoA)} i"
+                }
+                val result = if (real.isZero) "$variable = \\pm $imagTerm" else "$variable = $realLatex \\pm $imagTerm"
+                steps += Step(
+                    "Substitute a, b, \\Delta into the quadratic formula",
+                    result
+                )
+                Triple(listOf(result), 0, 2)
+            }
+            disc.isZero -> {
+                val x = negB / twoA
+                steps += Step(
+                    "\\Delta = 0, so there is exactly one (repeated) real root",
+                    "${variable} = \\frac{-b}{2a} = \\frac{${negB.toLatex()}}{${twoA.toLatex()}}"
+                )
+                steps += Step("Evaluate the quotient", "${variable} = ${x.toLatex()}")
+                Triple(listOf("$variable = ${x.toLatex()}"), 2, 0)
+            }
+            else -> {
+                val perfect = Simplify.sqrtOrNull(disc)
+                steps += Step(
+                    "\\Delta > 0, so there are two distinct real roots",
+                    "${variable} = \\frac{-b \\pm \\sqrt{\\Delta}}{2a}"
+                )
+                if (perfect != null) {
+                    steps += Step(
+                        "\\sqrt{\\Delta} = \\sqrt{${disc.toLatex()}} = ${perfect.toLatex()}",
+                        "${variable} = \\frac{${negB.toLatex()} \\pm ${perfect.toLatex()}}{${twoA.toLatex()}}"
+                    )
+                    val x1 = (negB + perfect) / twoA
+                    val x2 = (negB - perfect) / twoA
+                    steps += Step(
+                        "Evaluate both roots",
+                        "${variable}_{1} = ${x1.toLatex()}, \\quad ${variable}_{2} = ${x2.toLatex()}"
+                    )
+                    Triple(listOf("$variable = ${x1.toLatex()}", "$variable = ${x2.toLatex()}"), 2, 0)
+                } else {
+                    steps += Step(
+                        "\\sqrt{\\Delta} = \\sqrt{${disc.toLatex()}}",
+                        "${variable} = \\frac{${negB.toLatex()} \\pm \\sqrt{${disc.toLatex()}}}{${twoA.toLatex()}}"
+                    )
+                    val realPart = negB / twoA
+                    val radLatex = radicalLatex(disc, twoA)
+                    val result = if (realPart.isZero) "$variable = \\pm $radLatex" else "$variable = ${realPart.toLatex()} \\pm $radLatex"
+                    steps += Step("Split the fraction", result)
+                    Triple(listOf(result), 2, 0)
+                }
+            }
+        }
+    }
+
     /** Polynomial equations of any degree: exact-rational pre-processing (x^k factoring and the
-     * rational-root theorem), then the numerical solver (Laguerre) only on what remains. */
+     * rational-root theorem), then the exact low-degree path (≤ 2) or the numerical solver
+     * (Laguerre) only on what remains. */
     private fun solvePolynomialGeneral(trimmed: List<Rational>, variable: String, steps: MutableList<Step>): Solution {
         val degree = trimmed.size - 1
         val poly = buildPolynomialExpr(trimmed, variable)
@@ -173,7 +183,7 @@ object Solve {
         if (zeroPower > 0) {
             steps += Step(
                 "Factor out ${variable}^{$zeroPower}",
-                "${variable} = 0 (multiplicity $zeroPower) is a root"
+                "${variable} = 0${if (zeroPower > 1) " \\;\\text{(multiplicity $zeroPower)}" else ""} \\;\\text{is a root}"
             )
         }
         // (b) exact rational roots with the rational-root theorem, deflating as we go
@@ -182,36 +192,54 @@ object Solve {
         for ((r, m) in rationalRoots) {
             steps += Step(
                 "Try a rational root of the factors of the constant and leading coefficients: $variable = ${r.toLatex()} works",
-                "$variable = ${r.toLatex()} is a root${if (m > 1) " (multiplicity $m)" else ""}"
+                "$variable = ${r.toLatex()}${if (m > 1) " \\;\\text{is a root (multiplicity $m)}" else " \\;\\text{is a root}"}"
             )
         }
-        // (c) numerical solver (Laguerre) on what remains
-        var numericRoots: List<Pair<Double, Double>> = emptyList()
-        if (remaining.size - 1 >= 1) {
+        val parts = mutableListOf<String>()
+        fun part(root: Pair<Double, Double>, mult: Int): String {
+            val suffix = if (mult > 1) " \\;\\text{(multiplicity $mult)}" else ""
+            return "$variable = ${NumericEngine.complexLatex(variable, root.first, root.second)}$suffix"
+        }
+        if (zeroPower > 0) {
+            parts += "$variable = 0${if (zeroPower > 1) " \\;\\text{(multiplicity $zeroPower)}" else ""}"
+        }
+        for ((r, m) in rationalRoots) {
+            parts += "$variable = ${r.toLatex()}${if (m > 1) " \\;\\text{(multiplicity $m)}" else ""}"
+        }
+        var realRootsCount = (if (zeroPower > 0) zeroPower else 0) + rationalRoots.sumOf { it.second }
+        var complexRootsCount = 0
+        // (c) solve what remains: exact for degree ≤ 2, numerical solver otherwise
+        val remainingDegree = remaining.size - 1
+        if (remainingDegree == 1) {
+            steps += Step(
+                "Solve the remaining linear equation exactly",
+                "${exprLatex(buildPolynomialExpr(remaining, variable))} = 0"
+            )
+            val (extra, extraReal, extraComplex) = solveLinearExact(remaining[1], remaining[0], variable, steps)
+            parts += extra
+            realRootsCount += extraReal; complexRootsCount += extraComplex
+        } else if (remainingDegree == 2) {
+            steps += Step(
+                "Solve the remaining quadratic equation exactly",
+                "${exprLatex(buildPolynomialExpr(remaining, variable))} = 0"
+            )
+            val (extra, extraReal, extraComplex) = solveQuadraticExact(remaining[2], remaining[1], remaining[0], variable, steps)
+            parts += extra
+            realRootsCount += extraReal; complexRootsCount += extraComplex
+        } else if (remainingDegree >= 3) {
             steps += Step(
                 "Find all roots with a numerical solver",
                 "${exprLatex(buildPolynomialExpr(remaining, variable))} = 0"
             )
-            numericRoots = PolynomialRoots.snap(PolynomialRoots.newtonPolish(remaining, NumericEngine.solvePolynomialAll(remaining)))
+            val grouped = PolynomialRoots.groupMultiplicity(
+                PolynomialRoots.snap(PolynomialRoots.newtonPolish(remaining, NumericEngine.solvePolynomialAll(remaining)))
+            )
+            for ((root, m) in grouped) {
+                parts += part(root, m)
+            }
+            realRootsCount += grouped.filter { it.first.second == 0.0 }.sumOf { it.second }
+            complexRootsCount += grouped.filter { it.first.second != 0.0 }.sumOf { it.second }
         }
-        val grouped = PolynomialRoots.groupMultiplicity(numericRoots)
-        val parts = mutableListOf<String>()
-        fun part(root: Pair<Double, Double>, mult: Int): String {
-            val suffix = if (mult > 1) " (multiplicity $mult)" else ""
-            return "$variable = ${NumericEngine.complexLatex(variable, root.first, root.second)}$suffix"
-        }
-        if (zeroPower > 0) {
-            parts += "$variable = 0${if (zeroPower > 1) " (multiplicity $zeroPower)" else ""}"
-        }
-        for ((r, m) in rationalRoots) {
-            parts += "$variable = ${r.toLatex()}${if (m > 1) " (multiplicity $m)" else ""}"
-        }
-        for ((root, m) in grouped) {
-            parts += part(root, m)
-        }
-        val realRootsCount = (if (zeroPower > 0) zeroPower else 0) + rationalRoots.sumOf { it.second } +
-            grouped.filter { it.first.second == 0.0 }.sumOf { it.second }
-        val complexRootsCount = grouped.filter { it.first.second != 0.0 }.sumOf { it.second }
         val rootsLatex = parts.joinToString(", ")
         steps += Step(
             "The solver returns ${parts.size} distinct roots ($realRootsCount real, $complexRootsCount complex)",

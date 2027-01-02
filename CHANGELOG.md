@@ -83,6 +83,18 @@
   - Arbitrary typed input is no longer limited to the palette subset;
     `\sin 2x` parses as `\sin(2x)` and `\frac{a}{b}x`-style implicit
     multiplication works as expected.
+  - Presentation: English words never leak into typeset output — "(multiplicity N)",
+    "is a root", "no solution", "infinitely many solutions" are typeset as
+    upright `\text{...}` (with `\;` spacing), verified by a leak test that
+    strips `\text{...}` groups and asserts none remain.
+  - After rational-root deflation, a remaining polynomial of degree 1 or 2
+    is now solved with the existing exact rational path (exact radicals like
+    `x = \pm\sqrt{2}`) instead of the numerical solver; the numerical solver
+    only runs on genuinely irreducible remainders of degree 3+.
+  - `PolynomialRoots.rationalRoots` caps its candidate set at 5000; larger
+    divisor products skip the rational-root step entirely and defer to the
+    numerical solver. `x^{3} - 2x = 0` now answers exactly:
+    `x = 0, x = \pm \sqrt{2}`.
 
 ## 1.15.2 (2027-01-02) — fix: tool-row taps intercepted by the page (no visual change)
 

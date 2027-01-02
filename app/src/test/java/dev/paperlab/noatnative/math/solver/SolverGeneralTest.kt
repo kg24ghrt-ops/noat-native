@@ -8,11 +8,18 @@ import org.junit.Test
 class SolverGeneralTest {
 
     @Test
-    fun `cubic with one real root is solved via polynomial solver`() {
-        val s = StepSolver.solve("x^{3} - 8 = 0")
+    fun `cubic with no rational root is solved via polynomial solver`() {
+        val s = StepSolver.solve("x^{3} - x - 1 = 0")
         assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
-        assertTrue(s.resultLatex.contains("x = 2"))
+        assertTrue(s.resultLatex.contains("1.324718")) // plastic number
         assertTrue(s.steps.any { it.description.contains("numerical solver") })
+    }
+
+    @Test
+    fun `x cubed minus two x equals zero solves exactly`() {
+        val s = StepSolver.solve("x^{3} - 2x = 0")
+        assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
+        assertEquals("x = 0, x = \\pm \\sqrt{2}", s.resultLatex)
     }
 
     @Test
@@ -100,21 +107,21 @@ class SolverGeneralTest {
     fun `x cubed equals zero is one root with multiplicity`() {
         val s = StepSolver.solve("x^{3} = 0")
         assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
-        assertEquals(setOf("x = 0 (multiplicity 3)"), rootSet(s))
+        assertEquals(setOf("x = 0 \\;\\text{(multiplicity 3)}"), rootSet(s))
     }
 
     @Test
     fun `x minus one cubed equals zero`() {
         val s = StepSolver.solve("(x - 1)^{3} = 0")
         assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
-        assertEquals(setOf("x = 1 (multiplicity 3)"), rootSet(s))
+        assertEquals(setOf("x = 1 \\;\\text{(multiplicity 3)}"), rootSet(s))
     }
 
     @Test
     fun `x squared plus one squared equals zero`() {
         val s = StepSolver.solve("(x^{2} + 1)^{2} = 0")
         assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
-        assertEquals(setOf("x = i (multiplicity 2)", "x = -i (multiplicity 2)"), rootSet(s))
+        assertEquals(setOf("x = i \\;\\text{(multiplicity 2)}", "x = -i \\;\\text{(multiplicity 2)}"), rootSet(s))
     }
 
     @Test
@@ -122,7 +129,7 @@ class SolverGeneralTest {
         val s = StepSolver.solve("x^{3} - 8 = 0")
         assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
         assertEquals(
-            setOf("x = 2", "x = -1 - 1.732051i", "x = -1 + 1.732051i"),
+            setOf("x = 2", "x = -1 \\pm \\sqrt{3} i"),
             rootSet(s)
         )
     }
@@ -175,5 +182,34 @@ class SolverGeneralTest {
         assertEquals(Kind.SOLVE_POLYNOMIAL, s.kind)
         assertEquals(setOf("x = 1", "x = 2", "x = 3"), rootSet(s))
         assertTrue(s.steps.any { it.latex.contains("is a root") })
+    }
+
+    @Test
+    fun `no plain English leaks into typeset output`() {
+        val inputs = listOf(
+            "x^{3} = 0",
+            "(x - 1)^{3} = 0",
+            "(x^{2} + 1)^{2} = 0",
+            "x^{3} - 8 = 0",
+            "x^{4} - 10x^{3} + 35x^{2} - 50x + 24 = 0",
+            "x^{5} - 1 = 0",
+            "x^{3} - x - 1 = 0",
+            "x^{3} - 2x = 0",
+            "x + 1 = x + 2",
+            "x + 1 = x + 1",
+            "x^{2} + 1 = 0",
+            "x^{2} - 2 = 0"
+        )
+        val wordy = Regex("multiplicity|is a root|no solution|infinitely")
+        val textGroup = Regex("\\\\text\\{[^}]*\\}")
+        for (input in inputs) {
+            val s = StepSolver.solve(input)
+            val latex = buildString {
+                append(s.resultLatex)
+                s.steps.forEach { append(' ').append(it.latex) }
+            }
+            val stripped = textGroup.replace(latex, "")
+            assertTrue("plain English leaked in output of $input: $stripped", !wordy.containsMatchIn(stripped))
+        }
     }
 }

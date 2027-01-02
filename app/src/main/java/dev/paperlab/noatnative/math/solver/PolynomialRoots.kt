@@ -37,6 +37,9 @@ object PolynomialRoots {
                 }
             }
         }
+        // Guard rail: a huge divisor product would make the scan quadratic-expensive;
+        // skip the rational step and let the numerical solver handle everything.
+        if (candidates.size > 5000) return emptyList()
         val result = mutableListOf<Pair<Rational, Int>>()
         var work = coeffs
         for (cand in candidates) {

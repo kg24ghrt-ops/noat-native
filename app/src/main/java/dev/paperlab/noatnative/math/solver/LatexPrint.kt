@@ -10,6 +10,12 @@ private const val P_MUL = 20   // * / juxtaposition
 private const val P_POW = 30   // ^
 private const val P_ATOM = 40  // atoms, functions
 
+/** Upright English words inside LaTeX (for formula strings that the math engine typesets). */
+fun mathText(words: String): String = "\\text{$words}"
+
+/** Spacing + upright English words, used where the words follow a formula. */
+fun mathGapText(words: String): String = "\\;\\text{$words}"
+
 fun exprLatex(e: Expr): String = print(e, 0).text
 
 private data class Printed(val text: String, val prec: Int)
