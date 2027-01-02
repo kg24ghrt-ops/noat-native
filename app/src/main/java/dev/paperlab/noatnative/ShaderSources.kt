@@ -66,8 +66,8 @@ object ShaderSources {
         }
     """.trimIndent()
 
-    /** Default ink grain strength: subtle, barely visible at default zoom. */
-    const val INK_STRENGTH_DEFAULT: Float = 0.15f
+    /** Default ink grain strength: subtle, barely visible at default zoom (~0.12; mean alpha >= ~0.93). */
+    const val INK_STRENGTH_DEFAULT: Float = 0.12f
 
     /** Default paper grain strength: very low contrast (~0.04). */
     const val PAPER_STRENGTH_DEFAULT: Float = 0.04f

@@ -67,7 +67,7 @@ public class ShaderSourcesTest {
     @Test
     public fun defaultStrengthsAreLow() {
         // Subtle, barely visible at default zoom.
-        assertEquals(0.15f, ShaderSources.INK_STRENGTH_DEFAULT, 0.001f)
+        assertEquals(0.12f, ShaderSources.INK_STRENGTH_DEFAULT, 0.001f)
         assertEquals(0.04f, ShaderSources.PAPER_STRENGTH_DEFAULT, 0.001f)
     }
 }

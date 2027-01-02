@@ -12,7 +12,7 @@ import kotlin.math.sqrt
 /**
  * Regression tests for the F3 edge-curve rework: the outline loop is built
  * from [OutlineOps] as a midpoint-quadratic curve THROUGH the offset edge
- * points (round joins on the inside of tight turns), never with spine points
+ * points (inner-rail joins on the inside of tight turns), never with spine points
  * as control points. Pure geometry; no android.graphics.Path.
  */
 public class GeometryEdgeTest {
@@ -180,7 +180,26 @@ public class GeometryEdgeTest {
     }
 
     @Test
-    public fun halfWidthsAreExposedForRoundJoins() {
+    public fun curvedIncomingRailWith120DegreeTurnDoesNotSelfIntersect() {
+        // Incoming rail has a visible bend (S-curve) immediately before a 120 deg
+        // bend-back, with the maximum width byte. The inner rail must use the
+        // round join arc instead of the cusp, and the loop must stay simple.
+        // spine: start at (0, 8), drift down-right with a gentle S, then fold
+        // back left over the rail at ~120 deg interior angle.
+        val spine = ArrayList<StrokeOutline.Pt>()
+        spine += line(0f, 10f, 12f, 10f, 0.3f)   // straight-ish warm-up
+        // Gentle S bend before the main turn (cumulative turn well above the arc threshold).
+        spine += line(12f, 10f, 15f, 8f, 0.2f).drop(1)
+        spine += line(15f, 8f, 17f, 6f, 0.2f).drop(1)
+        // Sharp bend-back (~120 deg direction change)
+        spine += line(17f, 6f, 15.2f, 3.6f, 0.2f).drop(1)
+        val ops = buildOps(spine, byteConst)
+        val samples = sampleOps(ops, quadSteps = 8, arcStepsPer90Deg = 6)
+        assertNoProperSelfIntersection(samples)
+    }
+
+    @Test
+    public fun halfWidthsAreExposedForJoins() {
         val spine = line(0f, 0f, 30f, 0f, 2f)
         val outline = StrokeOutline.build(spine, List(spine.size) { 200 })
         assertEquals(spine.size, outline.halfWidths.size)

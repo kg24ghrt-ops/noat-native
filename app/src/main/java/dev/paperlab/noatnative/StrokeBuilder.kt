@@ -27,8 +27,8 @@ object StrokeBuilder {
      * Builds one retained outline [Path] (FILL) for [chunkPts] with per-point
      * [widthBytes] (parallel to [chunkPts]). The path is a single closed loop
      * produced by [OutlineOps]: round start cap, left/right sides as smooth
-     * midpoint-quadratic curves through the offset edge points (round joins
-     * on the inner edge of tight turns), round end cap. Kept-point control
+     * midpoint-quadratic curves through the offset edge points (inner-rail
+     * joins — cusp clip — on the inside of tight turns), round end cap. Kept-point control
      * points are never used, so the edge does not bend back toward the spine.
      * A single point becomes a filled round dot.
      */

@@ -16,8 +16,11 @@ import kotlin.math.sqrt
  * end cap -> left side (end -> start) -> close. Each side is a smooth curve
  * THROUGH the offset edge points (midpoint-quadratic scheme), never through
  * the spine points. Tight turns (angle over ~60 degrees, or where the inner
- * offset would fold over itself) become round joins on the inside edge —
- * an arc of the half-width radius centered on the spine vertex.
+ * offset would fold over itself) clip or round the inner edge: when the
+ * incoming rail is straight, the inner rail ends at the equidistant cusp of
+ * the two offset lines (a cusp, the exact capsule-union boundary); when the
+ * inner rail is curved, a round join (an arc of the half-width radius
+ * centered on the spine vertex) is used instead of the cusp.
  */
 
 /** One op of an outline loop. All coordinates are page units. */
@@ -59,8 +62,11 @@ object OutlineOps {
     /** Turn angle above which a vertex is treated as a tight turn (~60 degrees). */
     private const val TIGHT_TURN_RAD: Float = (60.0 * Math.PI / 180.0).toFloat()
 
-    /** Minimum turn at which a folding inner offset also triggers a round join. */
+    /** Minimum turn at which a folding inner offset also triggers the inner-rail join. */
     private const val FOLD_TURN_RAD: Float = (15.0 * Math.PI / 180.0).toFloat()
+
+    /** Maximum cumulative turn allowed along the incoming rail for the cusp to be used. */
+    private const val MAX_RAIL_TURN_RAD: Float = (5.0 * Math.PI / 180.0).toFloat()
 
     /** Builds the outline op sequence for [result]. Empty for an empty outline. */
     fun build(result: StrokeOutline.Result): List<OutlineOp> {
@@ -109,12 +115,14 @@ object OutlineOps {
      * (`moveTo/lineTo mid(e0,e1)`, then per internal vertex
      * `quadTo(e[i], mid(e[i],e[i+1]))`, final `lineTo e[last]`). Internal
      * vertices on the INNER side of a tight turn (> ~60 degrees, or where the
-     * inner offset doubles back) are clipped at the intersection of the two
-     * adjacent offset lines (the angle-bisector equidistant point): the inner
-     * rail ends there and the stroke continues along the outgoing offset
-     * line. This is the exact union boundary of the two capsule segments, so
-     * the inner edge never folds or self-intersects — even mid-interior-angle
-     * bend-backs, where a round join would either spike or self-intersect.
+     * inner offset doubles back) clip or round the inner edge: when the rail from the
+     * previous vertex to this one is straight, the inner rail ends at the equidistant
+     * cusp of the two offset lines (the exact capsule-union boundary) and the outgoing
+     * rail continues from there — so the inner edge never folds or self-intersects,
+     * even for bend-backs. When the inner rail is curved (a bend right before the
+     * tight vertex), the spine-control round join (arc of half-width radius centered
+     * on the vertex) is used instead of the cusp; a near-reversal (~180 degrees)
+     * curved-rail join is a known limitation and may still self-intersect.
      */
     private fun addSide(
         ops: MutableList<OutlineOp>,
@@ -130,11 +138,18 @@ object OutlineOps {
         val e = idx.map { sidePts[it] }
         val m = e.size
 
-        // Precompute which internal vertices clip the inner rail (inner side of a
-        // tight turn or a folding inner offset), and the equidistant point of the
-        // two adjacent offset lines (the cusp where the rail switches lines).
+        // Precompute which internal vertices clip or round the inner rail (inner
+        // side of a tight turn or a folding inner offset), and for each join the
+        // anchor the incoming quad ends at: the equidistant cusp of the two offset
+        // lines when the incoming rail is straight, the arc start of a round join
+        // when the rail is curved.
         val isJoin = BooleanArray(m)
-        val joinPoint = arrayOfNulls<StrokeOutline.Pt>(m)
+        val useArc = BooleanArray(m)
+        val joinAnchor = arrayOfNulls<StrokeOutline.Pt>(m)
+        val arcEndPt = arrayOfNulls<StrokeOutline.Pt>(m)
+        val arcStartDeg = FloatArray(m)
+        val arcSweepDeg = FloatArray(m)
+        val arcRadius = FloatArray(m)
         for (j in 1 until m - 1) {
             val i = idx[j]
             val phi = turn[i]
@@ -157,19 +172,57 @@ object OutlineOps {
                 continue
             }
             val s = (rhx * (-tOut.y) - rhy * (-tOut.x)) / det
-            joinPoint[j] = StrokeOutline.Pt(spine[i].x + s * tIn.x + r * nIn.x, spine[i].y + s * tIn.y + r * nIn.y)
+            // Cusp recession along -tIn; used to size the backward scan for curvature.
+            val recession = -s
+            // Curved incoming rail? Scan back over the recession window tracking
+            // the cumulative turn; a bend there means the cusp would cut true
+            // geometry, so use the arc round join instead.
+            var back = 0f
+            var curved = false
+            var k = j - 1
+            while (k >= 1 && back < recession) {
+                val dx = spine[idx[k]].x - spine[idx[k + 1]].x
+                val dy = spine[idx[k]].y - spine[idx[k + 1]].y
+                back += kotlin.math.sqrt(dx * dx + dy * dy)
+                if (abs(turn[idx[k]]) > MAX_RAIL_TURN_RAD) {
+                    curved = true
+                    break
+                }
+                k--
+            }
+            useArc[j] = curved
+            if (curved) {
+                // Round join: arc of radius r centered on the spine vertex.
+                val c = spine[i]
+                val aStart = StrokeOutline.Pt(c.x + r * nIn.x, c.y + r * nIn.y)
+                val aEnd = StrokeOutline.Pt(c.x + r * nOut.x, c.y + r * nOut.y)
+                val a1 = atan2(aStart.y - c.y, aStart.x - c.x)
+                val a2 = atan2(aEnd.y - c.y, aEnd.x - c.x)
+                var sweep = wrapPi(a2 - a1)
+                if (phi > 0f && sweep < 0f) sweep += (2.0 * Math.PI).toFloat()
+                if (phi < 0f && sweep > 0f) sweep -= (2.0 * Math.PI).toFloat()
+                arcStartDeg[j] = if (forward) Math.toDegrees(a1.toDouble()).toFloat() else Math.toDegrees(a2.toDouble()).toFloat()
+                arcSweepDeg[j] = if (forward) Math.toDegrees(sweep.toDouble()).toFloat() else -Math.toDegrees(sweep.toDouble()).toFloat()
+                arcRadius[j] = r
+                joinAnchor[j] = if (forward) aStart else aEnd
+                arcEndPt[j] = if (forward) aEnd else aStart
+            } else {
+                // Cusp: the rail ends at the equidistant point of the two offset lines.
+                joinAnchor[j] = StrokeOutline.Pt(spine[i].x + s * tIn.x + r * nIn.x, spine[i].y + s * tIn.y + r * nIn.y)
+            }
         }
 
-        // Vertices the cusp swallows: after a join at j, the offset points of
-        // the following vertices up to the equidistant point all lie inside
+        // Vertices the cusp swallows: after a cusp join at j, the offset points
+        // of the following vertices up to the equidistant point all lie inside
         // the body of the outgoing segment (the chain was truncated back to
-        // P), so they emit nothing and the chain resumes after P.
+        // P), so they emit nothing and the chain resumes after P. Arc joins
+        // keep the outgoing rail intact (no swallow).
         val skip = BooleanArray(m)
         for (j in 1 until m - 1) {
-            if (!isJoin[j]) continue
+            if (!isJoin[j] || useArc[j]) continue
             val i = idx[j]
             val tOut = unit(spine[i + 1].x - spine[i].x, spine[i + 1].y - spine[i].y)
-            val pt = joinPoint[j]!!
+            val pt = joinAnchor[j]!!
             for (k in j + 1 until m) {
                 val dx = e[k].x - pt.x
                 val dy = e[k].y - pt.y
@@ -182,7 +235,20 @@ object OutlineOps {
             val i = idx[j]
             if (skip[j]) continue // swallowed by the cusp; chain resumes after P
             if (isJoin[j]) {
-                val pt = joinPoint[j]!!
+                if (useArc[j]) {
+                    // Round join: line to the arc's start, then the arc.
+                    val anchor = joinAnchor[j]!!
+                    ops += OpLineTo(anchor.x, anchor.y)
+                    ops += OpArc(spine[i].x, spine[i].y, arcRadius[j], arcStartDeg[j], arcSweepDeg[j])
+                    val exit = arcEndPt[j]!!
+                    if (j < m - 2) {
+                        ops += OpLineTo((exit.x + e[j + 1].x) / 2f, (exit.y + e[j + 1].y) / 2f)
+                    } else {
+                        ops += OpLineTo(exit.x, exit.y)
+                    }
+                    continue
+                }
+                val pt = joinAnchor[j]!!
                 // The inner rail must end at the equidistant point: everything
                 // emitted so far on this rail past P lies inside the body of the
                 // outgoing segment and must be discarded.
@@ -196,11 +262,11 @@ object OutlineOps {
                 ops += OpLineTo(pt.x, pt.y)
                 continue
             }
-            // The quad leaving this vertex ends at the next join's cusp
+            // The quad leaving this vertex ends at the next join's anchor
             // (lookahead), so the chain stays on the inner rail.
             val nextJoin = j + 1 < m && isJoin[j + 1]
             val end = if (nextJoin) {
-                joinPoint[j + 1]!!
+                joinAnchor[j + 1]!!
             } else {
                 StrokeOutline.Pt((e[j].x + e[j + 1].x) / 2f, (e[j].y + e[j + 1].y) / 2f)
             }

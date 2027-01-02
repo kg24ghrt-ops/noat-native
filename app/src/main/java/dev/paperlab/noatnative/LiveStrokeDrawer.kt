@@ -39,8 +39,8 @@ object LiveStrokeDrawer {
     fun toScreenY(y: Float, provider: TransformProvider): Float =
         y * provider.scale + provider.ty
 
-    /** Half width (page units) for [widthByte], via [SpeedWidth.byteToWidthPt] — shared with committed strokes. */
-    fun halfWidth(widthByte: Int): Float = SpeedWidth.byteToWidthPt(widthByte) / 2f
+    /** Half width (page units) for [widthByte], via [SpeedWidth.byteToHalfWidthPt] — shared with committed strokes. */
+    fun halfWidth(widthByte: Int): Float = SpeedWidth.byteToHalfWidthPt(widthByte)
 
     /** Draws a single captured point as a filled round dot of [widthByte]. */
     fun drawPoint(canvas: Canvas, x: Float, y: Float, widthByte: Int, provider: TransformProvider) {

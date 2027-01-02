@@ -38,7 +38,7 @@ object StrokeOutline {
         /** Bounding box of the whole outline (finite, closed, contains it). */
         val bounds: Bounds,
         /**
-         * Per-point half widths (0..n-1), used by the round-join decision at
+         * Per-point half widths (0..n-1), used by the inner-rail join decision at
          * tight turns. Empty in synthetic test fixtures built by hand.
          */
         val halfWidths: List<Float> = emptyList()

@@ -26,7 +26,7 @@ object InkShaders {
     private const val PAPER_SEED: Float = 7331f
 
     /** Ink grain strength: subtle, barely visible at default zoom. Mean alpha stays >= ~0.93. */
-    private const val INK_STRENGTH: Float = 0.12f
+    private const val INK_STRENGTH: Float = ShaderSources.INK_STRENGTH_DEFAULT
 
     /** Paper grain strength: very low contrast. */
     private const val PAPER_STRENGTH: Float = ShaderSources.PAPER_STRENGTH_DEFAULT
@@ -94,7 +94,7 @@ object InkShaders {
             setFloatUniform(UNIFORM_STRENGTH, strength)
         }
 
-    /** Sets [name] to an opaque argb color as a half4 uniform. */
+    /** Sets [name] to an opaque argb color as a float4 uniform. */
     private fun RuntimeShader.setColorUniform(name: String, color: Int) {
         setFloatUniform(
             name,
